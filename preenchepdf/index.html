@@ -35,8 +35,8 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
   <select id="fonte" aria-label="Fonte">
     <option>Arial</option><option>Times New Roman</option><option>Courier New</option><option>Georgia</option><option>Verdana</option><option>Trebuchet MS</option><option value="Caveat">Manuscrita</option>
   </select>
-  <input id="tam" type="number" min="6" max="72" value="11" aria-label="Tamanho da fonte" title="Tamanho da fonte">
-  <input id="cor" type="color" value="#0b2a8a" aria-label="Cor da letra" title="Cor da letra">
+  <input id="tam" type="number" min="6" max="72" value="12" aria-label="Tamanho da fonte" title="Tamanho da fonte">
+  <input id="cor" type="color" value="#000000" aria-label="Cor da letra" title="Cor da letra">
   <button id="neg" title="Negrito"><b>N</b></button>
   <select id="alh" aria-label="Alinhamento horizontal" title="Alinhamento horizontal"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select>
   <select id="alv" aria-label="Alinhamento vertical" title="Alinhamento vertical (tabelas e campos criados)"><option value="0">Acima</option><option value="0.5">Meio</option><option value="1">Baixo</option></select>
@@ -44,6 +44,7 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
   <button id="grifar">Grifar</button>
   <button id="novo">Novo campo</button>
   <button id="apagar">Excluir campo</button>
+  <label><input id="lembrar" type="checkbox" checked> Lembrar onde parei</label>
   <button id="salvar" disabled>Salvar como PDF</button>
 </header>
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
@@ -52,14 +53,15 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), S=2;
-let paginas=[], atual=null, modo=null, negrito=false, nome='documento';
+let paginas=[], atual=null, modo=null, negrito=false, nome='documento', arquivoAtual=null, pronto=false, timer;
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 else $('aviso').textContent='Não foi possível carregar o leitor de PDF. Verifique sua internet e recarregue.';
 
-const estiloBarra=()=>({fonte:$('fonte').value,tam:+$('tam').value||11,cor:$('cor').value,neg:negrito,al:$('alh').value,av:+$('alv').value});
+const estiloBarra=()=>({fonte:$('fonte').value,tam:+$('tam').value||12,cor:$('cor').value,neg:negrito,al:$('alh').value,av:+$('alv').value});
 
 function estilizar(c,e){
   c.e=e;
@@ -132,7 +134,8 @@ function detectar(p,ctx){
       novoCampo(p,s.x1,s.y1-15*S,s.x2-s.x1,15*S,true);
 }
 
-async function abrir(arquivo){
+async function abrir(arquivo,salvo){
+  pronto=false; $('arq').disabled=true;
   $('aviso').textContent='Lendo o PDF…'; $('doc').innerHTML=''; paginas=[]; atual=null; $('salvar').disabled=true;
   try{
     const pdf=await pdfjsLib.getDocument({data:await arquivo.arrayBuffer(),isEvalSupported:false}).promise;
@@ -146,7 +149,7 @@ async function abrir(arquivo){
       const div=document.createElement('div'); div.className='pag'; div.style.maxWidth=vp.width*.7+'px';
       div.append(cv); $('doc').append(div);
       const p={div,cv,W:cv.width,H:cv.height,larguraPt:vp.width/S,campos:[],marcas:[]};
-      paginas.push(p); eventos(p);
+      p.vp=vp; paginas.push(p); eventos(p);
       // campos de formulário do próprio PDF
       for(const a of anot) if(a.subtype==='Widget'&&(a.fieldType==='Tx'||a.fieldType==='Btn')){
         const [a1,b1,a2,b2]=vp.convertToViewportRectangle(a.rect);
@@ -167,6 +170,9 @@ async function abrir(arquivo){
       }
       detectar(p,ctx);
     }
+    if(salvo) restaurar(salvo);
+    arquivoAtual=arquivo; pronto=true;
+    if(!salvo) guardarTudo();
     const total=paginas.reduce((s,p)=>s+p.campos.length,0);
     $('aviso').textContent=`${total} campo(s) encontrado(s). Se faltar algum, use "Novo campo" e arraste sobre a página.`;
     $('salvar').disabled=false;
@@ -174,6 +180,14 @@ async function abrir(arquivo){
     console.error(e);
     $('aviso').textContent='Não consegui abrir este arquivo. Confira se é um PDF válido e sem senha.';
   }
+  $('arq').disabled=false;
+}
+
+function marcar(p,m){
+  const el=document.createElement('div'); el.className='marca'; el.title='Clique para remover';
+  Object.assign(el.style,{left:m.x/p.W*100+'%',top:m.y/p.H*100+'%',width:m.w/p.W*100+'%',height:m.h/p.H*100+'%'});
+  el.onclick=()=>{if(modo==='grifar'){el.remove();p.marcas.splice(p.marcas.indexOf(m),1)}};
+  p.marcas.push(m); p.div.append(el);
 }
 
 // Arrastar para grifar ou criar campo
@@ -192,7 +206,7 @@ function eventos(p){
     const r=ret(e); ini=null;
     if(r.w<6||r.h<6) return previa.remove();
     if(modo==='novo'){ previa.remove(); const c=novoCampo(p,r.x,r.y,r.w,r.h); if(c){alternar('novo');c.el.focus()} }
-    else{ const el=previa; p.marcas.push(r); el.title='Clique para remover'; el.onclick=()=>{if(modo==='grifar'){el.remove();p.marcas.splice(p.marcas.indexOf(r),1)}}; }
+    else{ previa.remove(); marcar(p,r); }
   };
 }
 
@@ -202,16 +216,8 @@ function alternar(m){
   for(const id of ['grifar','novo']) $(id).classList.toggle('on',modo===id);
 }
 
-async function salvar(){
-  $('aviso').textContent='Gerando o PDF…';
-  await document.fonts.ready;
-  let out;
-  for(const p of paginas){
-    const cv=document.createElement('canvas'); cv.width=p.W; cv.height=p.H;
-    const g=cv.getContext('2d'); g.drawImage(p.cv,0,0);
-    g.globalCompositeOperation='multiply'; g.fillStyle='#fde047';
-    for(const m of p.marcas) g.fillRect(m.x,m.y,m.w,m.h);
-    g.globalCompositeOperation='source-over'; g.textBaseline='middle';
+function escrever(g,p){
+    g.textBaseline='middle';
     for(const c of p.campos){
       if(!c.el.value) continue;
       const fs=c.e.tam*S, lh=fs*1.2, y0=c.linha?c.y+c.h-fs*1.3:c.y, h=c.linha?fs*1.3:c.h;
@@ -231,6 +237,54 @@ async function salvar(){
       linhas.forEach((l,i)=>g.fillText(l.trimEnd(),x,y0+sobra+lh*(i+.5)));
       g.restore();
     }
+}
+
+// mantém o PDF original e só acrescenta grifos e texto por cima
+async function salvarOriginal(){
+  $('aviso').textContent='Gerando o PDF…';
+  await document.fonts.ready;
+  const {PDFDocument,PDFRadioGroup,degrees,rgb,BlendMode}=PDFLib;
+  const doc=await PDFDocument.load(await arquivoAtual.arrayBuffer());
+  try{
+    const form=doc.getForm();
+    for(const f of form.getFields()){
+      try{ if(f.setText) f.setText(''); else if(f.uncheck) f.uncheck(); else if(f instanceof PDFRadioGroup) f.clear(); }catch(e){console.warn(e)}
+    }
+    form.flatten();
+  }catch(e){console.warn(e)}
+  const folhas=doc.getPages();
+  for(let i=0;i<paginas.length;i++){
+    const p=paginas[i], folha=folhas[i], vp=p.vp;
+    for(const m of p.marcas){
+      const [x1,y1]=vp.convertToPdfPoint(m.x,m.y), [x2,y2]=vp.convertToPdfPoint(m.x+m.w,m.y+m.h);
+      folha.drawRectangle({x:Math.min(x1,x2),y:Math.min(y1,y2),width:Math.abs(x2-x1),height:Math.abs(y2-y1),color:rgb(.99,.88,.28),blendMode:BlendMode.Multiply});
+    }
+    if(!p.campos.some(c=>c.el.value)) continue;
+    const cv=document.createElement('canvas'); cv.width=p.W*2; cv.height=p.H*2;
+    const g=cv.getContext('2d'); g.scale(2,2); escrever(g,p);
+    const img=await doc.embedPng(cv.toDataURL('image/png'));
+    const [x,y]=vp.convertToPdfPoint(0,p.H);
+    folha.drawImage(img,{x,y,width:p.W/S,height:p.H/S,rotate:degrees(vp.rotation)});
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([await doc.save()],{type:'application/pdf'}));
+  a.download=nome+'-preenchido.pdf'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  $('aviso').textContent='PDF salvo com a qualidade original.';
+}
+
+// reserva: usada só quando o PDF original não pode ser alterado
+async function salvar(){
+  $('aviso').textContent='Gerando o PDF…';
+  await document.fonts.ready;
+  let out;
+  for(const p of paginas){
+    const cv=document.createElement('canvas'); cv.width=p.W; cv.height=p.H;
+    const g=cv.getContext('2d'); g.drawImage(p.cv,0,0);
+    g.globalCompositeOperation='multiply'; g.fillStyle='#fde047';
+    for(const m of p.marcas) g.fillRect(m.x,m.y,m.w,m.h);
+    g.globalCompositeOperation='source-over'; g.textBaseline='middle';
+    escrever(g,p);
     const w=p.larguraPt, h=p.H/S, o=w>h?'l':'p';
     if(!out) out=new jspdf.jsPDF({unit:'pt',format:[w,h],orientation:o}); else out.addPage([w,h],o);
     out.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',0,0,w,h);
@@ -251,8 +305,54 @@ $('apagar').onclick=()=>{
   if(!atual) return;
   atual.el.remove(); atual.p.campos.splice(atual.p.campos.indexOf(atual),1); atual=null;
 };
-$('salvar').onclick=()=>salvar().catch(e=>{console.error(e);$('aviso').textContent='Falha ao gerar o PDF. Tente novamente.'});
-onbeforeunload=e=>{if(paginas.length) e.preventDefault()};
+$('salvar').onclick=()=>salvarOriginal().catch(async e=>{
+  console.warn(e); await salvar();
+  $('aviso').textContent='Este PDF é protegido ou incomum, por isso foi salvo como imagem.';
+}).catch(e=>{console.error(e);$('aviso').textContent='Falha ao gerar o PDF. Tente novamente.'});
+onbeforeunload=e=>{gravar(); if(paginas.length&&!$('lembrar').checked) e.preventDefault()};
+
+// memória: guarda o PDF e o preenchimento neste navegador
+let conexao;
+function bd(fn){
+  conexao=conexao||new Promise((ok,erro)=>{
+    const q=indexedDB.open('preencher-pdf',1);
+    q.onupgradeneeded=()=>q.result.createObjectStore('s');
+    q.onsuccess=()=>ok(q.result); q.onerror=()=>erro(q.error);
+  });
+  return conexao.then(db=>new Promise((ok,erro)=>{
+    const t=db.transaction('s','readwrite'), q=fn(t.objectStore('s'));
+    t.oncomplete=()=>ok(q.result); t.onabort=()=>erro(t.error);
+  }));
+}
+const falhou=e=>{console.error(e);$('lembrar').checked=false;$('aviso').textContent='Este navegador não deixou guardar o trabalho. Salve o PDF antes de fechar.'};
+const estado=()=>({rolagem:scrollY,paginas:paginas.map(p=>({marcas:p.marcas,campos:p.campos.map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,linha:c.linha,e:c.e,v:c.el.value}))}))});
+const pode=()=>pronto&&$('lembrar').checked;
+function gravar(){clearTimeout(timer); if(pode()) bd(s=>s.put(estado(),'estado')).catch(falhou)}
+function guardarTudo(){if(pode()) bd(s=>{s.put(arquivoAtual,'pdf');return s.put(estado(),'estado')}).catch(falhou)}
+function restaurar(salvo){
+  salvo.paginas.forEach((sp,i)=>{
+    const p=paginas[i];
+    p.campos.forEach(c=>c.el.remove()); p.campos=[];
+    for(const d of sp.campos){
+      const c=novoCampo(p,d.x,d.y,d.w,d.h,d.linha);
+      if(c){c.el.value=d.v; estilizar(c,d.e)}
+    }
+    sp.marcas.forEach(m=>marcar(p,m));
+  });
+  scrollTo(0,salvo.rolagem);
+}
+for(const ev of ['input','click','pointerup','scroll']) document.addEventListener(ev,()=>{clearTimeout(timer);timer=setTimeout(gravar,400)});
+document.addEventListener('visibilitychange',gravar);
+$('lembrar').onchange=()=>{
+  const sim=$('lembrar').checked;
+  try{localStorage.setItem('lembrar',sim?'1':'0')}catch(e){}
+  if(sim) guardarTudo(); else bd(s=>{s.delete('pdf');return s.delete('estado')}).catch(falhou);
+};
+try{$('lembrar').checked=localStorage.getItem('lembrar')!=='0'}catch(e){}
+if($('lembrar').checked&&window.pdfjsLib) (async()=>{
+  const pdf=await bd(s=>s.get('pdf')), salvo=await bd(s=>s.get('estado'));
+  if(pdf&&!paginas.length) await abrir(pdf,salvo);
+})().catch(falhou);
 </script>
 </body>
 </html>
