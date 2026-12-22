@@ -79,7 +79,7 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 <p id="guia" hidden style="margin:10px;text-align:center"><b>Você recebeu um documento para assinar.</b> 1) Toque em Abrir PDF e escolha o arquivo recebido. 2) Toque em Assinar. 3) Toque em Devolver documento.</p>
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
 <main id="doc"></main>
-<div id="barra" hidden><button id="refazer">Assinar</button><button id="enviarSig">Devolver assinatura</button></div>
+<div id="barra" hidden><button id="refazer">Assinar</button><button id="enviarSig">Devolver documento assinado</button></div>
 <dialog id="quadro">
   <div class="gira">
   <p>Desenhe sua assinatura ou envie uma imagem.</p>
@@ -268,7 +268,7 @@ function alternar(m){
   for(const id of ['grifar','novo','xis','assinar']) $(id).classList.toggle('on',modo===id);
 }
 
-function escrever(g,p){
+function escrever(g,p,semAssinatura){
     g.textBaseline='middle';
     for(const c of p.campos){
       if(!c.el.value) continue;
@@ -289,11 +289,11 @@ function escrever(g,p){
       linhas.forEach((l,i)=>g.fillText(l.trimEnd(),x,y0+sobra+lh*(i+.5)));
       g.restore();
     }
-  for(const d of p.imgs) g.drawImage(d.img,d.x,d.y,d.w,d.h);
+  for(const d of (semAssinatura?[]:p.imgs)) g.drawImage(d.img,d.x,d.y,d.w,d.h);
 }
 
 // mantém o PDF original e só acrescenta grifos e texto por cima
-async function gerar(){
+async function gerar(semAssinatura){
   $('aviso').textContent='Gerando o PDF…';
   await document.fonts.ready;
   const {PDFDocument,PDFRadioGroup,degrees,rgb,BlendMode}=PDFLib;
@@ -312,9 +312,9 @@ async function gerar(){
       const [x1,y1]=vp.convertToPdfPoint(m.x,m.y), [x2,y2]=vp.convertToPdfPoint(m.x+m.w,m.y+m.h);
       folha.drawRectangle({x:Math.min(x1,x2),y:Math.min(y1,y2),width:Math.abs(x2-x1),height:Math.abs(y2-y1),color:rgb(.99,.88,.28),blendMode:BlendMode.Multiply});
     }
-    if(!p.campos.some(c=>c.el.value)&&!p.imgs.length) continue;
+    if(!p.campos.some(c=>c.el.value)&&(semAssinatura||!p.imgs.length)) continue;
     const cv=document.createElement('canvas'); cv.width=p.W*2; cv.height=p.H*2;
-    const g=cv.getContext('2d'); g.scale(2,2); escrever(g,p);
+    const g=cv.getContext('2d'); g.scale(2,2); escrever(g,p,semAssinatura);
     const img=await doc.embedPng(cv.toDataURL('image/png'));
     const [x,y]=vp.convertToPdfPoint(0,p.H);
     folha.drawImage(img,{x,y,width:p.W/S,height:p.H/S,rotate:degrees(vp.rotation)});
@@ -370,7 +370,11 @@ async function enviarLink(tipo,mensagem){
   try{
     const chave=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
     const iv=crypto.getRandomValues(new Uint8Array(12));
-    const cifrado=await crypto.subtle.encrypt({name:'AES-GCM',iv},chave,await (await gerar()).arrayBuffer());
+    const solta=tipo==='doc';
+    const imgs=solta?paginas.flatMap((p,pag)=>p.imgs.map(d=>({pag,...limpo(d)}))):[];
+    const cab=new TextEncoder().encode(JSON.stringify({imgs}));
+    const pacote=new Blob([new Uint32Array([cab.length]),cab,await gerar(solta)]);
+    const cifrado=await crypto.subtle.encrypt({name:'AES-GCM',iv},chave,await pacote.arrayBuffer());
     const id=crypto.randomUUID();
     const {error}=await sb.storage.from('documentos').upload(id,new Blob([iv,cifrado]),{contentType:'application/octet-stream'});
     if(error) throw error;
@@ -391,9 +395,22 @@ async function abrirLink(id,segredo){
     if(!resp.ok) throw new Error(resp.status);
     const dados=new Uint8Array(await resp.arrayBuffer());
     const chave=await crypto.subtle.importKey('raw',de64(segredo),'AES-GCM',false,['decrypt']);
-    const pdf=await crypto.subtle.decrypt({name:'AES-GCM',iv:dados.slice(0,12)},chave,dados.slice(12));
+    const claro=await crypto.subtle.decrypt({name:'AES-GCM',iv:dados.slice(0,12)},chave,dados.slice(12));
+    let pdf=new Uint8Array(claro), imgs=[];
+    if(new TextDecoder().decode(pdf.subarray(0,4))!=='%PDF'){
+      const n=new DataView(claro).getUint32(0,true);
+      imgs=JSON.parse(new TextDecoder().decode(pdf.subarray(4,4+n))).imgs;
+      pdf=pdf.slice(4+n);
+    }
     linkAtual=location.hash;
     await abrir(new File([pdf],'documento.pdf',{type:'application/pdf'}));
+    const validas=imgs.filter(d=>pronto&&paginas[d.pag]&&d.src.startsWith('data:image/'));
+    for(const {pag,...d} of validas) porImagem(paginas[pag],d);
+    if(validas.length){
+      gravar();
+      paginas[validas[0].pag].imgs[0].el.scrollIntoView({block:'center'});
+      $('aviso').textContent='Documento assinado recebido. Arraste a assinatura para o lugar certo e toque em Salvar como PDF.';
+    }
   }catch(e){
     console.error(e);
     $('aviso').textContent='Este link não funcionou. Peça para enviarem o documento de novo.';
@@ -404,7 +421,7 @@ onhashchange=()=>location.reload();
 // tela simples para quem recebeu o link
 function abrirQuadro(){$('quadro').showModal();ajustarTela()}
 function prepararConvidado(){
-  if(paginas.some(p=>p.imgs.length)) $('aviso').textContent='Confira a assinatura e toque em Devolver assinatura.';
+  if(paginas.some(p=>p.imgs.length)) $('aviso').textContent='Confira a assinatura e toque em Devolver documento assinado.';
   else{$('aviso').textContent='Toque em Assinar.'; abrirQuadro()}
 }
 // coloca a assinatura no fim da última página; dá para arrastar
@@ -415,7 +432,7 @@ function assinarNoFim(){
   if(h>60*S){h=60*S;w=h/assinatura.prop}
   const d={x:(p.W-w)/2,y:p.H-h-60*S,w,h,src:assinatura.src};
   porImagem(p,d); d.el.scrollIntoView({block:'center'});
-  $('aviso').textContent='Confira o lugar (pode arrastar) e toque em Devolver assinatura.';
+  $('aviso').textContent='Pronto. Toque em Devolver documento assinado.';
 }
 if(convidado){
   document.body.classList.add('convidado');
@@ -428,7 +445,7 @@ if(convidado){
 }
 
 if(location.hash.startsWith('#assinar')){$('guia').hidden=false;$('devolver').hidden=false;$('pedir').hidden=true;
-  if(sb&&location.hash.includes('=')) $('guia').textContent='Você recebeu um documento. Assine, confira o lugar da assinatura e toque em Devolver assinatura.';
+  if(sb&&location.hash.includes('=')) $('guia').textContent='Você recebeu um documento. Assine e toque em Devolver documento assinado.';
 }
 
 // reserva: usada só quando o PDF original não pode ser alterado
