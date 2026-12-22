@@ -66,8 +66,11 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
   <button id="desfazer">Desfazer</button>
   <button id="apagar">Excluir campo</button>
   <label><input id="lembrar" type="checkbox" checked> Lembrar onde parei</label>
+  <button id="pedir">Pedir assinatura</button>
+  <button id="devolver" hidden>Devolver documento</button>
   <button id="salvar" disabled>Salvar como PDF</button>
 </header>
+<p id="guia" hidden style="margin:10px;text-align:center"><b>Você recebeu um documento para assinar.</b> 1) Toque em Abrir PDF e escolha o arquivo recebido. 2) Toque em Assinar. 3) Toque em Devolver documento.</p>
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
 <main id="doc"></main>
 <dialog id="quadro">
@@ -167,7 +170,7 @@ function detectar(p,ctx){
 }
 
 async function abrir(arquivo,salvo){
-  pronto=false; $('arq').disabled=true; historico=[];
+  pronto=false; $('arq').disabled=true; historico=[]; pendente=null;
   $('aviso').textContent='Lendo o PDF…'; $('doc').innerHTML=''; paginas=[]; atual=null; $('salvar').disabled=true;
   try{
     const pdf=await pdfjsLib.getDocument({data:await arquivo.arrayBuffer(),isEvalSupported:false}).promise;
@@ -275,7 +278,7 @@ function escrever(g,p){
 }
 
 // mantém o PDF original e só acrescenta grifos e texto por cima
-async function salvarOriginal(){
+async function gerar(){
   $('aviso').textContent='Gerando o PDF…';
   await document.fonts.ready;
   const {PDFDocument,PDFRadioGroup,degrees,rgb,BlendMode}=PDFLib;
@@ -301,12 +304,47 @@ async function salvarOriginal(){
     const [x,y]=vp.convertToPdfPoint(0,p.H);
     folha.drawImage(img,{x,y,width:p.W/S,height:p.H/S,rotate:degrees(vp.rotation)});
   }
+  return new Blob([await doc.save()],{type:'application/pdf'});
+}
+function baixar(arquivo,nomeArquivo){
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([await doc.save()],{type:'application/pdf'}));
-  a.download=nome+'-preenchido.pdf'; a.click();
+  a.href=URL.createObjectURL(arquivo); a.download=nomeArquivo; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+async function salvarOriginal(){
+  baixar(await gerar(),nome+'-preenchido.pdf');
   $('aviso').textContent='PDF salvo com a qualidade original.';
 }
+
+// envio pelo WhatsApp
+let pendente=null;
+async function compartilhar(sufixo,texto){
+  if(!pronto){$('aviso').textContent='Abra um PDF primeiro.';return}
+  if(navigator.clipboard) navigator.clipboard.writeText(texto).catch(()=>{});
+  try{
+    // se o navegador pediu um segundo toque, usa o arquivo já pronto
+    const arq=pendente||new File([await gerar()],nome+sufixo+'.pdf',{type:'application/pdf'});
+    pendente=null;
+    if(navigator.canShare&&navigator.canShare({files:[arq]})){
+      try{
+        await navigator.share({files:[arq],text:texto});
+        $('aviso').textContent='Se a mensagem não foi junto com o arquivo, cole-a na conversa (já está copiada).';
+      }catch(e){
+        if(e.name==='NotAllowedError'){pendente=arq;$('aviso').textContent='PDF pronto. Toque no botão mais uma vez para enviar.'}
+        else if(e.name!=='AbortError') throw e;
+      }
+    }else{
+      baixar(arq,arq.name);
+      $('aviso').innerHTML=`O PDF foi baixado. <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Abra o WhatsApp</a> e anexe o arquivo.`;
+    }
+  }catch(e){
+    console.error(e);
+    $('aviso').textContent='Não deu para enviar. Use Salvar como PDF e anexe o arquivo no WhatsApp.';
+  }
+}
+$('pedir').onclick=()=>compartilhar('-para-assinar',`Por favor, assine este documento. Abra ${location.href.split('#')[0]}#assinar no Chrome ou Safari, escolha o PDF que enviei, assine e toque em Devolver documento.`);
+$('devolver').onclick=()=>compartilhar('-assinado','Segue o documento assinado.');
+if(location.hash==='#assinar'){$('guia').hidden=false;$('devolver').hidden=false;$('pedir').hidden=true}
 
 // reserva: usada só quando o PDF original não pode ser alterado
 async function salvar(){
@@ -480,6 +518,8 @@ function restaurar(salvo){
   });
   scrollTo(0,salvo.rolagem);
 }
+document.addEventListener('input',()=>pendente=null);
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#pedir,#devolver')) pendente=null});
 for(const ev of ['input','click','pointerup','scroll']) document.addEventListener(ev,()=>{clearTimeout(timer);timer=setTimeout(gravar,400)});
 document.addEventListener('visibilitychange',gravar);
 $('lembrar').onchange=()=>{
