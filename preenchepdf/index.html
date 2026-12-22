@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<!-- © 2026 Eronildo Tavares. Todos os direitos reservados. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Eronildo Tavares">
+<title>Preencher PDF</title>
+<style>
+:root{color-scheme:light dark;--mesa:#dce1e8;--barra:#fff;--txt:#17233b;--azul:#1d4ed8;--borda:#b8c0ce}
+@media(prefers-color-scheme:dark){:root{--mesa:#181d27;--barra:#232a37;--txt:#e8ecf4;--borda:#465064}}
+body{margin:0;background:var(--mesa);color:var(--txt);font:14px system-ui,sans-serif}
+header{position:sticky;top:0;z-index:9;background:var(--barra);border-bottom:3px solid #facc15;padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input,.abrir{font:inherit;color:inherit;background:var(--barra);border:1px solid var(--borda);border-radius:4px;padding:5px 9px;cursor:pointer}
+.abrir,#salvar{background:var(--azul);color:#fff;border-color:var(--azul)}
+button.on{background:#facc15;color:#000}
+button:disabled{opacity:.5}
+#tam{width:52px}input[type=color]{width:42px;height:31px;padding:2px}
+#aviso{margin:10px;text-align:center}
+.pag{position:relative;margin:14px auto;width:calc(100% - 20px);container-type:inline-size;background:#fff;box-shadow:0 2px 8px #0004}
+.pag>canvas{display:block;width:100%}
+.campo{position:absolute;box-sizing:border-box;margin:0;border:0;padding:0 2px;resize:none;overflow:hidden;background:#3b82f61c;line-height:1.2;border-radius:0}
+.campo:focus{outline:2px solid var(--azul)}
+.marca{position:absolute;background:#fde047;mix-blend-mode:multiply}
+.modo .pag{cursor:crosshair;touch-action:none}
+.modo .campo{pointer-events:none}
+.modo .marca{cursor:pointer}
+footer{text-align:center;padding:24px 10px 16px}
+footer span{font:700 24px Caveat,cursive;color:#3b82f6}
+</style>
+</head>
+<body>
+<header>
+  <label class="abrir">Abrir PDF<input id="arq" type="file" accept="application/pdf" hidden></label>
+  <select id="fonte" aria-label="Fonte">
+    <option>Arial</option><option>Times New Roman</option><option>Courier New</option><option>Georgia</option><option>Verdana</option><option>Trebuchet MS</option><option value="Caveat">Manuscrita</option>
+  </select>
+  <input id="tam" type="number" min="6" max="72" value="11" aria-label="Tamanho da fonte" title="Tamanho da fonte">
+  <input id="cor" type="color" value="#0b2a8a" aria-label="Cor da letra" title="Cor da letra">
+  <button id="neg" title="Negrito"><b>N</b></button>
+  <select id="alh" aria-label="Alinhamento horizontal" title="Alinhamento horizontal"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select>
+  <select id="alv" aria-label="Alinhamento vertical" title="Alinhamento vertical (tabelas e campos criados)"><option value="0">Acima</option><option value="0.5">Meio</option><option value="1">Baixo</option></select>
+  <button id="todos">Aplicar a todos</button>
+  <button id="grifar">Grifar</button>
+  <button id="novo">Novo campo</button>
+  <button id="apagar">Excluir campo</button>
+  <button id="salvar" disabled>Salvar como PDF</button>
+</header>
+<p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
+<main id="doc"></main>
+<footer>© 2026 <span>Eronildo Tavares</span>. Todos os direitos reservados.</footer>
+
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), S=2;
+let paginas=[], atual=null, modo=null, negrito=false, nome='documento';
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+else $('aviso').textContent='Não foi possível carregar o leitor de PDF. Verifique sua internet e recarregue.';
+
+const estiloBarra=()=>({fonte:$('fonte').value,tam:+$('tam').value||11,cor:$('cor').value,neg:negrito,al:$('alh').value,av:+$('alv').value});
+
+function estilizar(c,e){
+  c.e=e;
+  Object.assign(c.el.style,{fontFamily:`"${e.fonte}"`,fontSize:`${e.tam/c.p.larguraPt*100}cqw`,color:e.cor,fontWeight:e.neg?700:400,textAlign:e.al});
+  alinhar(c);
+}
+
+// posição vertical do texto dentro da célula
+function alinhar(c){
+  if(c.linha) return;
+  const s=c.el.style, altura=s.height;
+  s.paddingTop='0px'; s.height='0px';
+  const texto=c.el.scrollHeight;
+  s.height=altura;
+  s.paddingTop=Math.max(0,c.el.clientHeight-texto)*c.e.av+'px';
+}
+
+function novoCampo(p,x,y,w,h,linha){
+  // ignora se sobrepõe um campo já criado
+  for(const c of p.campos){
+    const ix=Math.min(x+w,c.x+c.w)-Math.max(x,c.x), iy=Math.min(y+h,c.y+c.h)-Math.max(y,c.y);
+    if(ix>0&&iy>0&&ix*iy>.3*Math.min(w*h,c.w*c.h)) return;
+  }
+  const el=document.createElement('textarea'), c={p,x,y,w,h,linha,el};
+  el.className='campo'; el.spellcheck=false;
+  el.style.left=x/p.W*100+'%'; el.style.width=w/p.W*100+'%';
+  if(linha){ // texto apoiado na linha e cresce para cima
+    el.style.bottom=(p.H-y-h)/p.H*100+'%'; el.style.height='1.3em'; el.wrap='off';
+  }else{ el.style.top=y/p.H*100+'%'; el.style.height=h/p.H*100+'%'; }
+  el.oninput=()=>alinhar(c);
+  el.onfocus=()=>{atual=c;$('fonte').value=c.e.fonte;$('tam').value=c.e.tam;$('cor').value=c.e.cor;$('alh').value=c.e.al;$('alv').value=c.e.av;negrito=c.e.neg;$('neg').classList.toggle('on',negrito)};
+  p.campos.push(c); p.div.append(el); estilizar(c,estiloBarra());
+  return c;
+}
+
+// Procura linhas, células de tabela vazias e lacunas na imagem da página
+function detectar(p,ctx){
+  const {W,H}=p, d=ctx.getImageData(0,0,W,H).data, esc=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++) esc[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)<190?1:0;
+  const cheio=(x0,y0,x1,y1)=>{let n=0,t=0;for(let y=Math.max(0,y0|0);y<Math.min(H,y1);y++)for(let x=Math.max(0,x0|0);x<Math.min(W,x1);x++){n+=esc[y*W+x];t++}return t?n/t:1};
+  const segs=[];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(!esc[y*W+x]) continue;
+    const ini=x; while(x<W&&esc[y*W+x]) x++;
+    if(x-ini<20*S) continue;
+    const s=segs.find(s=>y-s.y2<=1&&Math.abs(s.x1-ini)<4*S&&Math.abs(s.x2-x)<4*S);
+    if(s) s.y2=y; else segs.push({x1:ini,x2:x,y1:y,y2:y});
+  }
+  const linhas=segs.filter(s=>s.y2-s.y1<=4*S);
+  for(const a of linhas){
+    const abaixo=linhas.filter(b=>b.y1>a.y2+8*S&&b.y1-a.y2<160*S&&Math.min(a.x2,b.x2)-Math.max(a.x1,b.x1)>=20*S);
+    if(!abaixo.length) continue;
+    const yb=Math.min(...abaixo.map(b=>b.y1));
+    for(const b of abaixo.filter(b=>b.y1-yb<2*S)){
+      const bordas=[]; let ant=-9;
+      for(let x=Math.max(a.x1,b.x1)-2*S;x<=Math.min(a.x2,b.x2)+2*S;x++){
+        let n=0; for(let y=a.y2;y<=b.y1;y++) if(esc[y*W+x]||esc[y*W+x+1]) n++;
+        if(n>=.95*(b.y1-a.y2+1)){ if(x-ant>3) bordas.push([x,x]); else bordas[bordas.length-1][1]=x; ant=x; }
+      }
+      if(bordas.length<2) continue;
+      a.tab=b.tab=true;
+      for(let i=1;i<bordas.length;i++){
+        const x0=bordas[i-1][1]+2*S, x1=bordas[i][0]-S, y0=a.y2+2*S, y1=b.y1-S;
+        if(x1-x0>10*S&&cheio(x0,y0,x1,y1)<.004) novoCampo(p,x0,y0,x1-x0,y1-y0);
+      }
+    }
+  }
+  for(const s of linhas)
+    if(!s.tab&&s.x2-s.x1<.95*W&&cheio(s.x1,s.y1-11*S,s.x2,s.y1-2*S)<.012)
+      novoCampo(p,s.x1,s.y1-15*S,s.x2-s.x1,15*S,true);
+}
+
+async function abrir(arquivo){
+  $('aviso').textContent='Lendo o PDF…'; $('doc').innerHTML=''; paginas=[]; atual=null; $('salvar').disabled=true;
+  try{
+    const pdf=await pdfjsLib.getDocument({data:await arquivo.arrayBuffer(),isEvalSupported:false}).promise;
+    nome=arquivo.name.replace(/\.pdf$/i,'');
+    for(let n=1;n<=pdf.numPages;n++){
+      const pg=await pdf.getPage(n), vp=pg.getViewport({scale:S});
+      const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+      const ctx=cv.getContext('2d',{willReadFrequently:true});
+      const anot=await pg.getAnnotations();
+      await pg.render({canvasContext:ctx,viewport:vp,annotationMode:pdfjsLib.AnnotationMode.ENABLE_FORMS}).promise;
+      const div=document.createElement('div'); div.className='pag'; div.style.maxWidth=vp.width*.7+'px';
+      div.append(cv); $('doc').append(div);
+      const p={div,cv,W:cv.width,H:cv.height,larguraPt:vp.width/S,campos:[],marcas:[]};
+      paginas.push(p); eventos(p);
+      // campos de formulário do próprio PDF
+      for(const a of anot) if(a.subtype==='Widget'&&(a.fieldType==='Tx'||a.fieldType==='Btn')){
+        const [a1,b1,a2,b2]=vp.convertToViewportRectangle(a.rect);
+        const c=novoCampo(p,Math.min(a1,a2),Math.min(b1,b2),Math.abs(a2-a1),Math.abs(b2-b1));
+        if(c&&a.fieldType==='Tx') c.el.value=a.fieldValue||'';
+        if(c&&a.fieldType==='Btn'&&a.fieldValue&&a.fieldValue!=='Off') c.el.value='X';
+        if(c) alinhar(c);
+      }
+      // lacunas feitas com pontos ou parênteses
+      for(const it of (await pg.getTextContent()).items){
+        const t=pdfjsLib.Util.transform(vp.transform,it.transform);
+        ctx.font='20px Arial';
+        const k=it.width*S/(ctx.measureText(it.str).width||1);
+        for(const m of it.str.matchAll(/\.{4,}|…{2,}|\(\s+\)/g)){
+          const x=t[4]+ctx.measureText(it.str.slice(0,m.index)).width*k;
+          novoCampo(p,x,t[5]-13*S,ctx.measureText(m[0]).width*k,15*S,true);
+        }
+      }
+      detectar(p,ctx);
+    }
+    const total=paginas.reduce((s,p)=>s+p.campos.length,0);
+    $('aviso').textContent=`${total} campo(s) encontrado(s). Se faltar algum, use "Novo campo" e arraste sobre a página.`;
+    $('salvar').disabled=false;
+  }catch(e){
+    console.error(e);
+    $('aviso').textContent='Não consegui abrir este arquivo. Confira se é um PDF válido e sem senha.';
+  }
+}
+
+// Arrastar para grifar ou criar campo
+function eventos(p){
+  let ini=null, previa=null;
+  const pos=e=>{const r=p.div.getBoundingClientRect();return [(e.clientX-r.left)*p.W/r.width,(e.clientY-r.top)*p.H/r.height]};
+  const ret=e=>{const [x,y]=pos(e);return {x:Math.min(x,ini[0]),y:Math.min(y,ini[1]),w:Math.abs(x-ini[0]),h:Math.abs(y-ini[1])}};
+  const colocar=(el,r)=>Object.assign(el.style,{left:r.x/p.W*100+'%',top:r.y/p.H*100+'%',width:r.w/p.W*100+'%',height:r.h/p.H*100+'%'});
+  p.div.onpointerdown=e=>{
+    if(!modo||e.target.classList.contains('marca')) return;
+    ini=pos(e); previa=document.createElement('div'); previa.className='marca'; p.div.append(previa); p.div.setPointerCapture(e.pointerId);
+  };
+  p.div.onpointermove=e=>{if(ini) colocar(previa,ret(e))};
+  p.div.onpointerup=e=>{
+    if(!ini) return;
+    const r=ret(e); ini=null;
+    if(r.w<6||r.h<6) return previa.remove();
+    if(modo==='novo'){ previa.remove(); const c=novoCampo(p,r.x,r.y,r.w,r.h); if(c){alternar('novo');c.el.focus()} }
+    else{ const el=previa; p.marcas.push(r); el.title='Clique para remover'; el.onclick=()=>{if(modo==='grifar'){el.remove();p.marcas.splice(p.marcas.indexOf(r),1)}}; }
+  };
+}
+
+function alternar(m){
+  modo=modo===m?null:m;
+  document.body.classList.toggle('modo',!!modo);
+  for(const id of ['grifar','novo']) $(id).classList.toggle('on',modo===id);
+}
+
+async function salvar(){
+  $('aviso').textContent='Gerando o PDF…';
+  await document.fonts.ready;
+  let out;
+  for(const p of paginas){
+    const cv=document.createElement('canvas'); cv.width=p.W; cv.height=p.H;
+    const g=cv.getContext('2d'); g.drawImage(p.cv,0,0);
+    g.globalCompositeOperation='multiply'; g.fillStyle='#fde047';
+    for(const m of p.marcas) g.fillRect(m.x,m.y,m.w,m.h);
+    g.globalCompositeOperation='source-over'; g.textBaseline='middle';
+    for(const c of p.campos){
+      if(!c.el.value) continue;
+      const fs=c.e.tam*S, lh=fs*1.2, y0=c.linha?c.y+c.h-fs*1.3:c.y, h=c.linha?fs*1.3:c.h;
+      g.save(); g.beginPath(); g.rect(c.x,y0,c.w,h); g.clip();
+      g.font=`${c.e.neg?700:400} ${fs}px "${c.e.fonte}"`; g.fillStyle=c.e.cor;
+      const linhas=[];
+      for(const par of c.el.value.split('\n')){
+        let l='';
+        for(const parte of par.split(/(\s+)/)){
+          if(!c.linha&&l.trim()&&g.measureText(l+parte).width>c.w-4*S){linhas.push(l);l=parte.trimStart()}else l+=parte;
+        }
+        linhas.push(l);
+      }
+      const sobra=c.linha?0:Math.max(0,h-lh*linhas.length)*c.e.av;
+      const x={left:c.x+2*S,center:c.x+c.w/2,right:c.x+c.w-2*S}[c.e.al];
+      g.textAlign=c.e.al;
+      linhas.forEach((l,i)=>g.fillText(l.trimEnd(),x,y0+sobra+lh*(i+.5)));
+      g.restore();
+    }
+    const w=p.larguraPt, h=p.H/S, o=w>h?'l':'p';
+    if(!out) out=new jspdf.jsPDF({unit:'pt',format:[w,h],orientation:o}); else out.addPage([w,h],o);
+    out.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',0,0,w,h);
+  }
+  out.save(nome+'-preenchido.pdf');
+  $('aviso').textContent='PDF salvo na pasta de downloads.';
+}
+
+$('arq').onchange=e=>{if(e.target.files[0]) abrir(e.target.files[0]);e.target.value=''};
+const mudou=()=>{if(atual) estilizar(atual,estiloBarra())};
+onresize=document.fonts.onloadingdone=()=>paginas.forEach(p=>p.campos.forEach(alinhar));
+for(const id of ['fonte','tam','cor','alh','alv']) $(id).oninput=mudou;
+$('neg').onclick=()=>{negrito=!negrito;$('neg').classList.toggle('on',negrito);mudou()};
+$('todos').onclick=()=>paginas.forEach(p=>p.campos.forEach(c=>estilizar(c,estiloBarra())));
+$('grifar').onclick=()=>alternar('grifar');
+$('novo').onclick=()=>alternar('novo');
+$('apagar').onclick=()=>{
+  if(!atual) return;
+  atual.el.remove(); atual.p.campos.splice(atual.p.campos.indexOf(atual),1); atual=null;
+};
+$('salvar').onclick=()=>salvar().catch(e=>{console.error(e);$('aviso').textContent='Falha ao gerar o PDF. Tente novamente.'});
+onbeforeunload=e=>{if(paginas.length) e.preventDefault()};
+</script>
+</body>
+</html>
