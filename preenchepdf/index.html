@@ -44,6 +44,12 @@ dialog{width:min(600px,90vw)}
 .modo .marca{cursor:pointer}
 footer{text-align:center;padding:24px 10px 16px}
 footer span{font:700 24px Caveat,cursive;color:#3b82f6}
+#barra{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--barra);border-top:3px solid #facc15;padding:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#barra[hidden]{display:none}
+#barra button{font-size:18px;min-height:48px}
+#barra p{width:100%;margin:0;text-align:center}
+.convidado header{display:none}
+.convidado{padding-bottom:170px}
 </style>
 </head>
 <body>
@@ -73,6 +79,7 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 <p id="guia" hidden style="margin:10px;text-align:center"><b>Você recebeu um documento para assinar.</b> 1) Toque em Abrir PDF e escolha o arquivo recebido. 2) Toque em Assinar. 3) Toque em Devolver documento.</p>
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
 <main id="doc"></main>
+<div id="barra" hidden><button id="refazer">Assinar</button><button id="enviarSig">Devolver assinatura</button></div>
 <dialog id="quadro">
   <div class="gira">
   <p>Desenhe sua assinatura ou envie uma imagem.</p>
@@ -98,6 +105,7 @@ const SUPABASE_KEY='sb_publishable_9MgtsG_sVvZD5SNt2LdGNQ_mafDr8jD';   // chave 
 // ==========================================================
 const sb=(SUPABASE_URL&&SUPABASE_KEY&&window.supabase)?supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}}):null;
 let linkAtual='';
+const convidado=!!sb&&location.hash.startsWith('#assinar='); // quem recebeu o link
 const $=id=>document.getElementById(id), S=2;
 let paginas=[], atual=null, modo=null, negrito=false, nome='documento', arquivoAtual=null, pronto=false, timer, historico=[], assinatura=null;
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -393,8 +401,34 @@ async function abrirLink(id,segredo){
 }
 onhashchange=()=>location.reload();
 
+// tela simples para quem recebeu o link
+function abrirQuadro(){$('quadro').showModal();ajustarTela()}
+function prepararConvidado(){
+  if(paginas.some(p=>p.imgs.length)) $('aviso').textContent='Confira a assinatura e toque em Devolver assinatura.';
+  else{$('aviso').textContent='Toque em Assinar.'; abrirQuadro()}
+}
+// coloca a assinatura no fim da última página; dá para arrastar
+function assinarNoFim(){
+  paginas.forEach(p=>[...p.imgs].forEach(d=>tirar(p.imgs,d)));
+  const p=paginas[paginas.length-1];
+  let w=Math.min(150*S,p.W/2), h=w*assinatura.prop;
+  if(h>60*S){h=60*S;w=h/assinatura.prop}
+  const d={x:(p.W-w)/2,y:p.H-h-60*S,w,h,src:assinatura.src};
+  porImagem(p,d); d.el.scrollIntoView({block:'center'});
+  $('aviso').textContent='Confira o lugar (pode arrastar) e toque em Devolver assinatura.';
+}
+if(convidado){
+  document.body.classList.add('convidado');
+  $('barra').hidden=false; $('barra').prepend($('aviso'));
+  $('refazer').onclick=()=>{if(pronto) abrirQuadro()};
+  $('enviarSig').onclick=()=>{
+    if(!paginas.some(p=>p.imgs.length)){if(pronto) abrirQuadro();return}
+    enviarLink('doc','Segue o documento assinado:');
+  };
+}
+
 if(location.hash.startsWith('#assinar')){$('guia').hidden=false;$('devolver').hidden=false;$('pedir').hidden=true;
-  if(sb&&location.hash.includes('=')) $('guia').textContent='Você recebeu um documento. Toque em Assinar, coloque sua assinatura e toque em Devolver documento.';
+  if(sb&&location.hash.includes('=')) $('guia').textContent='Você recebeu um documento. Assine, confira o lugar da assinatura e toque em Devolver assinatura.';
 }
 
 // reserva: usada só quando o PDF original não pode ser alterado
@@ -534,7 +568,9 @@ $('usar').onclick=()=>{
   const c=document.createElement('canvas'); c.width=x1-x0+1; c.height=y1-y0+1;
   c.getContext('2d').putImageData(px,-x0,-y0);
   assinatura={src:c.toDataURL(),prop:c.height/c.width};
-  $('quadro').close(); if(modo!=='assinar') alternar('assinar');
+  $('quadro').close();
+  if(convidado){assinarNoFim();return}
+  if(modo!=='assinar') alternar('assinar');
   $('aviso').textContent='Clique na página onde a assinatura vai ficar.';
 };
 
@@ -588,6 +624,7 @@ try{$('lembrar').checked=localStorage.getItem('lembrar')!=='0'}catch(e){}
   }
   if(m&&sb&&salvo?.link!==location.hash) await abrirLink(m[2],m[3]);
   else if(pdf&&!paginas.length){linkAtual=salvo?.link||''; await abrir(pdf,salvo)}
+  if(convidado&&pronto) prepararConvidado();
 })();
 </script>
 </body>
