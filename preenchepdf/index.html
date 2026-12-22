@@ -22,7 +22,15 @@ button:disabled{opacity:.5}
 .campo{position:absolute;box-sizing:border-box;margin:0;border:0;padding:0 2px;resize:none;overflow:hidden;background:#3b82f61c;line-height:1.2;border-radius:0}
 .campo:focus{outline:2px solid var(--azul)}
 .marca{position:absolute;background:#fde047;mix-blend-mode:multiply}
-.modo .pag{cursor:crosshair;touch-action:none}
+.modo .pag{cursor:crosshair}
+.arrasto .pag{touch-action:none}
+dialog{width:min(600px,90vw)}
+#tela{width:100%;background:#fff;border:1px dashed #888;touch-action:none}
+.assin{position:absolute;outline:1px dashed #3b82f6;cursor:move;touch-action:none}
+.assin img{width:100%;height:100%;display:block;pointer-events:none}
+.assin button,.assin span{position:absolute;right:-10px;width:22px;height:22px;padding:0;border-radius:50%}
+.assin button{top:-12px}
+.assin span{bottom:-10px;background:#3b82f6;cursor:nwse-resize}
 .modo .campo{pointer-events:none}
 .modo .marca{cursor:pointer}
 footer{text-align:center;padding:24px 10px 16px}
@@ -35,20 +43,32 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
   <select id="fonte" aria-label="Fonte">
     <option>Arial</option><option>Times New Roman</option><option>Courier New</option><option>Georgia</option><option>Verdana</option><option>Trebuchet MS</option><option value="Caveat">Manuscrita</option>
   </select>
-  <input id="tam" type="number" min="6" max="72" value="12" aria-label="Tamanho da fonte" title="Tamanho da fonte">
-  <input id="cor" type="color" value="#000000" aria-label="Cor da letra" title="Cor da letra">
+  <input id="tam" autocomplete="off" type="number" min="6" max="72" value="12" aria-label="Tamanho da fonte" title="Tamanho da fonte">
+  <input id="cor" autocomplete="off" type="color" value="#000000" aria-label="Cor da letra" title="Cor da letra">
   <button id="neg" title="Negrito"><b>N</b></button>
   <select id="alh" aria-label="Alinhamento horizontal" title="Alinhamento horizontal"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select>
   <select id="alv" aria-label="Alinhamento vertical" title="Alinhamento vertical (tabelas e campos criados)"><option value="0">Acima</option><option value="0.5">Meio</option><option value="1">Baixo</option></select>
   <button id="todos">Aplicar a todos</button>
   <button id="grifar">Grifar</button>
   <button id="novo">Novo campo</button>
+  <button id="assinar">Assinar</button>
+  <button id="xis">Marcar X</button>
+  <button id="data">Data de hoje</button>
+  <button id="desfazer">Desfazer</button>
   <button id="apagar">Excluir campo</button>
   <label><input id="lembrar" type="checkbox" checked> Lembrar onde parei</label>
   <button id="salvar" disabled>Salvar como PDF</button>
 </header>
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
 <main id="doc"></main>
+<dialog id="quadro">
+  <p>Desenhe sua assinatura ou envie uma imagem.</p>
+  <canvas id="tela" width="600" height="200"></canvas><br>
+  <button id="limpar">Limpar</button>
+  <label class="abrir">Enviar imagem<input id="foto" type="file" accept="image/*" hidden></label>
+  <button id="cancelar">Cancelar</button>
+  <button id="usar">Usar assinatura</button>
+</dialog>
 <footer>© 2026 <span>Eronildo Tavares</span>. Todos os direitos reservados.</footer>
 
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap" rel="stylesheet">
@@ -57,7 +77,7 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), S=2;
-let paginas=[], atual=null, modo=null, negrito=false, nome='documento', arquivoAtual=null, pronto=false, timer;
+let paginas=[], atual=null, modo=null, negrito=false, nome='documento', arquivoAtual=null, pronto=false, timer, historico=[], assinatura=null;
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 else $('aviso').textContent='Não foi possível carregar o leitor de PDF. Verifique sua internet e recarregue.';
 
@@ -135,7 +155,7 @@ function detectar(p,ctx){
 }
 
 async function abrir(arquivo,salvo){
-  pronto=false; $('arq').disabled=true;
+  pronto=false; $('arq').disabled=true; historico=[];
   $('aviso').textContent='Lendo o PDF…'; $('doc').innerHTML=''; paginas=[]; atual=null; $('salvar').disabled=true;
   try{
     const pdf=await pdfjsLib.getDocument({data:await arquivo.arrayBuffer(),isEvalSupported:false}).promise;
@@ -148,7 +168,7 @@ async function abrir(arquivo,salvo){
       await pg.render({canvasContext:ctx,viewport:vp,annotationMode:pdfjsLib.AnnotationMode.ENABLE_FORMS}).promise;
       const div=document.createElement('div'); div.className='pag'; div.style.maxWidth=vp.width*.7+'px';
       div.append(cv); $('doc').append(div);
-      const p={div,cv,W:cv.width,H:cv.height,larguraPt:vp.width/S,campos:[],marcas:[]};
+      const p={div,cv,W:cv.width,H:cv.height,larguraPt:vp.width/S,campos:[],marcas:[],imgs:[]};
       p.vp=vp; paginas.push(p); eventos(p);
       // campos de formulário do próprio PDF
       for(const a of anot) if(a.subtype==='Widget'&&(a.fieldType==='Tx'||a.fieldType==='Btn')){
@@ -165,7 +185,8 @@ async function abrir(arquivo,salvo){
         const k=it.width*S/(ctx.measureText(it.str).width||1);
         for(const m of it.str.matchAll(/\.{4,}|…{2,}|\(\s+\)/g)){
           const x=t[4]+ctx.measureText(it.str.slice(0,m.index)).width*k;
-          novoCampo(p,x,t[5]-13*S,ctx.measureText(m[0]).width*k,15*S,true);
+          const c=novoCampo(p,x,t[5]-13*S,ctx.measureText(m[0]).width*k,15*S,true);
+          if(c&&m[0][0]==='(') estilizar(c,{...c.e,al:'center'});
         }
       }
       detectar(p,ctx);
@@ -186,8 +207,8 @@ async function abrir(arquivo,salvo){
 function marcar(p,m){
   const el=document.createElement('div'); el.className='marca'; el.title='Clique para remover';
   Object.assign(el.style,{left:m.x/p.W*100+'%',top:m.y/p.H*100+'%',width:m.w/p.W*100+'%',height:m.h/p.H*100+'%'});
-  el.onclick=()=>{if(modo==='grifar'){el.remove();p.marcas.splice(p.marcas.indexOf(m),1)}};
-  p.marcas.push(m); p.div.append(el);
+  el.onclick=()=>{if(modo==='grifar'){tirar(p.marcas,m);historico.push(()=>marcar(p,m))}};
+  m.el=el; p.marcas.push(m); p.div.append(el);
 }
 
 // Arrastar para grifar ou criar campo
@@ -197,7 +218,7 @@ function eventos(p){
   const ret=e=>{const [x,y]=pos(e);return {x:Math.min(x,ini[0]),y:Math.min(y,ini[1]),w:Math.abs(x-ini[0]),h:Math.abs(y-ini[1])}};
   const colocar=(el,r)=>Object.assign(el.style,{left:r.x/p.W*100+'%',top:r.y/p.H*100+'%',width:r.w/p.W*100+'%',height:r.h/p.H*100+'%'});
   p.div.onpointerdown=e=>{
-    if(!modo||e.target.classList.contains('marca')) return;
+    if((modo!=='grifar'&&modo!=='novo')||e.target.classList.contains('marca')||e.target.closest('.assin')) return;
     ini=pos(e); previa=document.createElement('div'); previa.className='marca'; p.div.append(previa); p.div.setPointerCapture(e.pointerId);
   };
   p.div.onpointermove=e=>{if(ini) colocar(previa,ret(e))};
@@ -205,15 +226,16 @@ function eventos(p){
     if(!ini) return;
     const r=ret(e); ini=null;
     if(r.w<6||r.h<6) return previa.remove();
-    if(modo==='novo'){ previa.remove(); const c=novoCampo(p,r.x,r.y,r.w,r.h); if(c){alternar('novo');c.el.focus()} }
-    else{ previa.remove(); marcar(p,r); }
+    if(modo==='novo'){ previa.remove(); const c=novoCampo(p,r.x,r.y,r.w,r.h); if(c){historico.push(()=>tirar(p.campos,c));alternar('novo');c.el.focus()} }
+    else{ previa.remove(); marcar(p,r); historico.push(()=>tirar(p.marcas,r)); }
   };
 }
 
 function alternar(m){
   modo=modo===m?null:m;
   document.body.classList.toggle('modo',!!modo);
-  for(const id of ['grifar','novo']) $(id).classList.toggle('on',modo===id);
+  document.body.classList.toggle('arrasto',modo==='grifar'||modo==='novo');
+  for(const id of ['grifar','novo','xis','assinar']) $(id).classList.toggle('on',modo===id);
 }
 
 function escrever(g,p){
@@ -237,6 +259,7 @@ function escrever(g,p){
       linhas.forEach((l,i)=>g.fillText(l.trimEnd(),x,y0+sobra+lh*(i+.5)));
       g.restore();
     }
+  for(const d of p.imgs) g.drawImage(d.img,d.x,d.y,d.w,d.h);
 }
 
 // mantém o PDF original e só acrescenta grifos e texto por cima
@@ -259,7 +282,7 @@ async function salvarOriginal(){
       const [x1,y1]=vp.convertToPdfPoint(m.x,m.y), [x2,y2]=vp.convertToPdfPoint(m.x+m.w,m.y+m.h);
       folha.drawRectangle({x:Math.min(x1,x2),y:Math.min(y1,y2),width:Math.abs(x2-x1),height:Math.abs(y2-y1),color:rgb(.99,.88,.28),blendMode:BlendMode.Multiply});
     }
-    if(!p.campos.some(c=>c.el.value)) continue;
+    if(!p.campos.some(c=>c.el.value)&&!p.imgs.length) continue;
     const cv=document.createElement('canvas'); cv.width=p.W*2; cv.height=p.H*2;
     const g=cv.getContext('2d'); g.scale(2,2); escrever(g,p);
     const img=await doc.embedPng(cv.toDataURL('image/png'));
@@ -303,13 +326,99 @@ $('grifar').onclick=()=>alternar('grifar');
 $('novo').onclick=()=>alternar('novo');
 $('apagar').onclick=()=>{
   if(!atual) return;
-  atual.el.remove(); atual.p.campos.splice(atual.p.campos.indexOf(atual),1); atual=null;
+  const c=atual; atual=null; tirar(c.p.campos,c);
+  historico.push(()=>{c.p.campos.push(c);c.p.div.append(c.el)});
 };
 $('salvar').onclick=()=>salvarOriginal().catch(async e=>{
   console.warn(e); await salvar();
   $('aviso').textContent='Este PDF é protegido ou incomum, por isso foi salvo como imagem.';
 }).catch(e=>{console.error(e);$('aviso').textContent='Falha ao gerar o PDF. Tente novamente.'});
 onbeforeunload=e=>{gravar(); if(paginas.length&&!$('lembrar').checked) e.preventDefault()};
+
+const limpo=({x,y,w,h,src})=>({x,y,w,h,src});
+function tirar(lista,item){ item.el.remove(); const i=lista.indexOf(item); if(i>=0) lista.splice(i,1); }
+
+// assinatura colocada na página: arraste para mover, puxe o ponto azul para redimensionar
+function porImagem(p,d){
+  const el=document.createElement('div'); el.className='assin';
+  el.innerHTML='<img alt="Assinatura"><button aria-label="Remover">×</button><span></span>';
+  const img=el.querySelector('img'); img.src=d.src; d.el=el; d.img=img;
+  const por=()=>Object.assign(el.style,{left:d.x/p.W*100+'%',top:d.y/p.H*100+'%',width:d.w/p.W*100+'%',height:d.h/p.H*100+'%'});
+  let ini=null;
+  el.onpointerdown=e=>{
+    if(e.target.tagName==='BUTTON') return;
+    ini={cx:e.clientX,cy:e.clientY,x:d.x,y:d.y,w:d.w,h:d.h,puxa:e.target.tagName==='SPAN'};
+    el.setPointerCapture(e.pointerId);
+  };
+  el.onpointermove=e=>{
+    if(!ini) return;
+    const k=p.W/p.div.getBoundingClientRect().width, dx=(e.clientX-ini.cx)*k, dy=(e.clientY-ini.cy)*k;
+    if(ini.puxa){ d.w=Math.max(40,ini.w+dx); d.h=d.w*ini.h/ini.w; } else { d.x=ini.x+dx; d.y=ini.y+dy; }
+    por();
+  };
+  el.onpointerup=el.onpointercancel=()=>ini=null;
+  el.querySelector('button').onclick=()=>{tirar(p.imgs,d);historico.push(()=>porImagem(p,d))};
+  por(); p.imgs.push(d); p.div.append(el);
+}
+
+// clique para marcar X ou colocar a assinatura
+$('doc').addEventListener('click',e=>{
+  if((modo!=='xis'&&modo!=='assinar')||e.target.closest('.assin')) return;
+  const p=paginas.find(p=>p.div.contains(e.target)); if(!p) return;
+  const b=p.div.getBoundingClientRect(), x=(e.clientX-b.left)*p.W/b.width, y=(e.clientY-b.top)*p.H/b.height;
+  if(modo==='assinar'){
+    let w=Math.min(150*S,p.W/2), h=w*assinatura.prop;
+    if(h>60*S){h=60*S;w=h/assinatura.prop}
+    const d={x:x-w/2,y:y-h/2,w,h,src:assinatura.src};
+    porImagem(p,d); historico.push(()=>tirar(p.imgs,d)); alternar('assinar'); return;
+  }
+  let c=p.campos.find(c=>x>=c.x&&x<=c.x+c.w&&y>=c.y&&y<=c.y+c.h);
+  if(c){
+    const antes=c.el.value; if(antes&&antes!=='X') return;
+    c.el.value=antes?'':'X'; alinhar(c); historico.push(()=>{c.el.value=antes;alinhar(c)});
+  }else if(c=novoCampo(p,x-8*S,y-8*S,16*S,16*S)){
+    estilizar(c,{...c.e,al:'center',av:.5}); c.el.value='X'; alinhar(c); historico.push(()=>tirar(p.campos,c));
+  }
+});
+$('xis').onclick=()=>alternar('xis');
+$('data').onclick=()=>{
+  if(!atual){$('aviso').textContent='Clique primeiro no campo onde a data vai ficar.';return}
+  const c=atual, antes=c.el.value;
+  c.el.setRangeText(new Date().toLocaleDateString('pt-BR'),c.el.selectionStart,c.el.selectionEnd,'end');
+  alinhar(c); historico.push(()=>{c.el.value=antes;alinhar(c)});
+};
+$('desfazer').onclick=()=>{const f=historico.pop(); if(f) f(); else $('aviso').textContent='Nada para desfazer.'};
+
+// quadro de assinatura
+const tela=$('tela'), t=tela.getContext('2d',{willReadFrequently:true});
+let traco=false;
+const ponto=e=>{const b=tela.getBoundingClientRect();return [(e.clientX-b.left)*tela.width/b.width,(e.clientY-b.top)*tela.height/b.height]};
+tela.onpointerdown=e=>{traco=true;tela.setPointerCapture(e.pointerId);t.lineWidth=3;t.lineCap=t.lineJoin='round';t.strokeStyle='#111';t.beginPath();t.moveTo(...ponto(e))};
+tela.onpointermove=e=>{if(traco){t.lineTo(...ponto(e));t.stroke()}};
+tela.onpointerup=tela.onpointercancel=()=>traco=false;
+const limpar=()=>t.clearRect(0,0,tela.width,tela.height);
+$('limpar').onclick=limpar;
+$('cancelar').onclick=()=>$('quadro').close();
+$('assinar').onclick=()=>{if(modo==='assinar') alternar('assinar'); else $('quadro').showModal()};
+$('foto').onchange=async e=>{
+  const arq=e.target.files[0]; e.target.value=''; if(!arq) return;
+  const im=await createImageBitmap(arq), k=Math.min(tela.width/im.width,tela.height/im.height);
+  limpar(); t.drawImage(im,0,0,im.width*k,im.height*k);
+};
+$('usar').onclick=()=>{
+  const {width:W,height:H}=tela, px=t.getImageData(0,0,W,H), d=px.data;
+  let x0=W,y0=H,x1=-1,y1=-1;
+  for(let i=0;i<d.length;i+=4){
+    if(d[i]*.3+d[i+1]*.59+d[i+2]*.11>160) d[i+3]=0; // fundo claro vira transparente
+    if(d[i+3]>40){const x=i/4%W,y=i/4/W|0; x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  }
+  if(x1<0) return;
+  const c=document.createElement('canvas'); c.width=x1-x0+1; c.height=y1-y0+1;
+  c.getContext('2d').putImageData(px,-x0,-y0);
+  assinatura={src:c.toDataURL(),prop:c.height/c.width};
+  $('quadro').close(); if(modo!=='assinar') alternar('assinar');
+  $('aviso').textContent='Clique na página onde a assinatura vai ficar.';
+};
 
 // memória: guarda o PDF e o preenchimento neste navegador
 let conexao;
@@ -325,7 +434,7 @@ function bd(fn){
   }));
 }
 const falhou=e=>{console.error(e);$('lembrar').checked=false;$('aviso').textContent='Este navegador não deixou guardar o trabalho. Salve o PDF antes de fechar.'};
-const estado=()=>({rolagem:scrollY,paginas:paginas.map(p=>({marcas:p.marcas,campos:p.campos.map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,linha:c.linha,e:c.e,v:c.el.value}))}))});
+const estado=()=>({rolagem:scrollY,paginas:paginas.map(p=>({marcas:p.marcas.map(limpo),imgs:p.imgs.map(limpo),campos:p.campos.map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,linha:c.linha,e:c.e,v:c.el.value}))}))});
 const pode=()=>pronto&&$('lembrar').checked;
 function gravar(){clearTimeout(timer); if(pode()) bd(s=>s.put(estado(),'estado')).catch(falhou)}
 function guardarTudo(){if(pode()) bd(s=>{s.put(arquivoAtual,'pdf');return s.put(estado(),'estado')}).catch(falhou)}
@@ -335,9 +444,10 @@ function restaurar(salvo){
     p.campos.forEach(c=>c.el.remove()); p.campos=[];
     for(const d of sp.campos){
       const c=novoCampo(p,d.x,d.y,d.w,d.h,d.linha);
-      if(c){c.el.value=d.v; estilizar(c,d.e)}
+      if(c){c.el.value=d.v; estilizar(c,d.e.cor==='#0b2a8a'?{...d.e,cor:'#000000',tam:d.e.tam===11?12:d.e.tam}:d.e)}
     }
     sp.marcas.forEach(m=>marcar(p,m));
+    (sp.imgs||[]).forEach(d=>porImagem(p,d));
   });
   scrollTo(0,salvo.rolagem);
 }
