@@ -26,6 +26,15 @@ button:disabled{opacity:.5}
 .arrasto .pag{touch-action:none}
 dialog{width:min(600px,90vw)}
 #tela{width:100%;background:#fff;border:1px dashed #888;touch-action:none}
+@media(pointer:coarse){
+  #quadro{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden}
+  .gira{display:flex;flex-direction:column;gap:8px;padding:12px;box-sizing:border-box;width:100%;height:100%}
+  .gira p{margin:0}
+  #tela{flex:1;min-height:0}
+}
+@media(pointer:coarse) and (orientation:portrait){
+  .gira{width:100vh;width:100dvh;height:100vw;transform-origin:top left;transform:translateX(100vw) rotate(90deg)}
+}
 .assin{position:absolute;outline:1px dashed #3b82f6;cursor:move;touch-action:none}
 .assin img{width:100%;height:100%;display:block;pointer-events:none}
 .assin button,.assin span{position:absolute;right:-10px;width:22px;height:22px;padding:0;border-radius:50%}
@@ -62,12 +71,15 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 <p id="aviso">Abra um PDF para começar. Os campos encontrados aparecem em azul claro.</p>
 <main id="doc"></main>
 <dialog id="quadro">
+  <div class="gira">
   <p>Desenhe sua assinatura ou envie uma imagem.</p>
-  <canvas id="tela" width="600" height="200"></canvas><br>
+  <canvas id="tela" width="600" height="200"></canvas>
+  <div>
   <button id="limpar">Limpar</button>
   <label class="abrir">Enviar imagem<input id="foto" type="file" accept="image/*" hidden></label>
   <button id="cancelar">Cancelar</button>
-  <button id="usar">Usar assinatura</button>
+  <button id="usar">Usar assinatura</button></div>
+  </div>
 </dialog>
 <footer>© 2026 <span>Eronildo Tavares</span>. Todos os direitos reservados.</footer>
 
@@ -392,14 +404,31 @@ $('desfazer').onclick=()=>{const f=historico.pop(); if(f) f(); else $('aviso').t
 // quadro de assinatura
 const tela=$('tela'), t=tela.getContext('2d',{willReadFrequently:true});
 let traco=false;
-const ponto=e=>{const b=tela.getBoundingClientRect();return [(e.clientX-b.left)*tela.width/b.width,(e.clientY-b.top)*tela.height/b.height]};
-tela.onpointerdown=e=>{traco=true;tela.setPointerCapture(e.pointerId);t.lineWidth=3;t.lineCap=t.lineJoin='round';t.strokeStyle='#111';t.beginPath();t.moveTo(...ponto(e))};
+const toque=matchMedia('(pointer:coarse)').matches; // celular ou tablet
+const deitado=()=>toque&&matchMedia('(orientation:portrait)').matches;
+const ponto=e=>{
+  const b=tela.getBoundingClientRect();
+  if(deitado()) return [(e.clientY-b.top)*tela.width/b.height,(b.right-e.clientX)*tela.height/b.width];
+  return [(e.clientX-b.left)*tela.width/b.width,(e.clientY-b.top)*tela.height/b.height];
+};
+// ajusta a área de desenho ao tamanho da tela sem perder o traço
+function ajustarTela(){
+  if(!toque||!$('quadro').open) return;
+  const w=tela.clientWidth*2, h=tela.clientHeight*2;
+  if(!w||!h||(w===tela.width&&h===tela.height)) return;
+  const c=document.createElement('canvas'); c.width=tela.width; c.height=tela.height;
+  c.getContext('2d').drawImage(tela,0,0);
+  tela.width=w; tela.height=h;
+  const k=Math.min(1,w/c.width,h/c.height); t.drawImage(c,0,0,c.width*k,c.height*k);
+}
+addEventListener('resize',ajustarTela);
+tela.onpointerdown=e=>{traco=true;tela.setPointerCapture(e.pointerId);t.lineWidth=toque?8:3;t.lineCap=t.lineJoin='round';t.strokeStyle='#111';t.beginPath();t.moveTo(...ponto(e))};
 tela.onpointermove=e=>{if(traco){t.lineTo(...ponto(e));t.stroke()}};
 tela.onpointerup=tela.onpointercancel=()=>traco=false;
 const limpar=()=>t.clearRect(0,0,tela.width,tela.height);
 $('limpar').onclick=limpar;
 $('cancelar').onclick=()=>$('quadro').close();
-$('assinar').onclick=()=>{if(modo==='assinar') alternar('assinar'); else $('quadro').showModal()};
+$('assinar').onclick=()=>{if(modo==='assinar') alternar('assinar'); else{$('quadro').showModal();ajustarTela()}};
 $('foto').onchange=async e=>{
   const arq=e.target.files[0]; e.target.value=''; if(!arq) return;
   const im=await createImageBitmap(arq), k=Math.min(tela.width/im.width,tela.height/im.height);
