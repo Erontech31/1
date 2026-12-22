@@ -382,8 +382,8 @@ async function enviarLink(tipo,mensagem){
     const texto=`${mensagem} ${location.href.split('#')[0]}#${tipo}=${id}.${segredo}`;
     $('aviso').innerHTML=`Link pronto. <a target="_blank" rel="noopener" style="font-size:20px" href="https://wa.me/?text=${encodeURIComponent(texto)}">Enviar pelo WhatsApp</a>`;
     $('aviso').scrollIntoView({block:'center'});
-    // ao devolver, abre o WhatsApp sozinho (o link acima fica como reserva)
-    if(tipo==='doc') location.href='https://wa.me/?text='+encodeURIComponent(texto);
+    // abre o WhatsApp sozinho (o link acima fica como reserva)
+    location.href='https://wa.me/?text='+encodeURIComponent(texto);
   }catch(e){
     console.error(e);
     $('aviso').textContent='Não deu para criar o link. Confira a internet e a configuração do Supabase.';
