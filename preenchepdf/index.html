@@ -88,9 +88,16 @@ footer span{font:700 24px Caveat,cursive;color:#3b82f6}
 
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
+// ===== CONFIGURE AQUI (dados do seu projeto Supabase) =====
+const SUPABASE_URL='https://yxekfyhtijgdejkszzcz.supabase.co';   // ex.: https://abcdxyz.supabase.co
+const SUPABASE_KEY='sb_publishable_9MgtsG_sVvZD5SNt2LdGNQ_mafDr8jD';   // chave "publishable" (sb_publishable_...). Nunca use a "secret".
+// ==========================================================
+const sb=(SUPABASE_URL&&SUPABASE_KEY&&window.supabase)?supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}}):null;
+let linkAtual='';
 const $=id=>document.getElementById(id), S=2;
 let paginas=[], atual=null, modo=null, negrito=false, nome='documento', arquivoAtual=null, pronto=false, timer, historico=[], assinatura=null;
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -342,9 +349,53 @@ async function compartilhar(sufixo,texto){
     $('aviso').textContent='Não deu para enviar. Use Salvar como PDF e anexe o arquivo no WhatsApp.';
   }
 }
-$('pedir').onclick=()=>compartilhar('-para-assinar',`Por favor, assine este documento. Abra ${location.href.split('#')[0]}#assinar no Chrome ou Safari, escolha o PDF que enviei, assine e toque em Devolver documento.`);
-$('devolver').onclick=()=>compartilhar('-assinado','Segue o documento assinado.');
-if(location.hash==='#assinar'){$('guia').hidden=false;$('devolver').hidden=false;$('pedir').hidden=true}
+$('pedir').onclick=()=>sb?enviarLink('assinar','Por favor, assine este documento:'):compartilhar('-para-assinar',`Por favor, assine este documento. Abra ${location.href.split('#')[0]}#assinar no Chrome ou Safari, escolha o PDF que enviei, assine e toque em Devolver documento.`);
+$('devolver').onclick=()=>sb?enviarLink('doc','Segue o documento assinado:'):compartilhar('-assinado','Segue o documento assinado.');
+// ----- documentos por link (Supabase) -----
+const b64=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const de64=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+
+// criptografa no aparelho: a chave vai só no link, nunca para o servidor
+async function enviarLink(tipo,mensagem){
+  if(!pronto){$('aviso').textContent='Abra um PDF primeiro.';return}
+  $('aviso').textContent='Criando o link…';
+  try{
+    const chave=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const cifrado=await crypto.subtle.encrypt({name:'AES-GCM',iv},chave,await (await gerar()).arrayBuffer());
+    const id=crypto.randomUUID();
+    const {error}=await sb.storage.from('documentos').upload(id,new Blob([iv,cifrado]),{contentType:'application/octet-stream'});
+    if(error) throw error;
+    const segredo=b64(new Uint8Array(await crypto.subtle.exportKey('raw',chave)));
+    const texto=`${mensagem} ${location.href.split('#')[0]}#${tipo}=${id}.${segredo}`;
+    $('aviso').innerHTML=`Link pronto. <a target="_blank" rel="noopener" style="font-size:20px" href="https://wa.me/?text=${encodeURIComponent(texto)}">Enviar pelo WhatsApp</a>`;
+    $('aviso').scrollIntoView({block:'center'});
+  }catch(e){
+    console.error(e);
+    $('aviso').textContent='Não deu para criar o link. Confira a internet e a configuração do Supabase.';
+  }
+}
+
+async function abrirLink(id,segredo){
+  $('aviso').textContent='Baixando o documento…';
+  try{
+    const resp=await fetch(sb.storage.from('documentos').getPublicUrl(id).data.publicUrl);
+    if(!resp.ok) throw new Error(resp.status);
+    const dados=new Uint8Array(await resp.arrayBuffer());
+    const chave=await crypto.subtle.importKey('raw',de64(segredo),'AES-GCM',false,['decrypt']);
+    const pdf=await crypto.subtle.decrypt({name:'AES-GCM',iv:dados.slice(0,12)},chave,dados.slice(12));
+    linkAtual=location.hash;
+    await abrir(new File([pdf],'documento.pdf',{type:'application/pdf'}));
+  }catch(e){
+    console.error(e);
+    $('aviso').textContent='Este link não funcionou. Peça para enviarem o documento de novo.';
+  }
+}
+onhashchange=()=>location.reload();
+
+if(location.hash.startsWith('#assinar')){$('guia').hidden=false;$('devolver').hidden=false;$('pedir').hidden=true;
+  if(sb&&location.hash.includes('=')) $('guia').textContent='Você recebeu um documento. Toque em Assinar, coloque sua assinatura e toque em Devolver documento.';
+}
 
 // reserva: usada só quando o PDF original não pode ser alterado
 async function salvar(){
@@ -366,7 +417,7 @@ async function salvar(){
   $('aviso').textContent='PDF salvo na pasta de downloads.';
 }
 
-$('arq').onchange=e=>{if(e.target.files[0]) abrir(e.target.files[0]);e.target.value=''};
+$('arq').onchange=e=>{linkAtual='';if(e.target.files[0]) abrir(e.target.files[0]);e.target.value=''};
 const mudou=()=>{if(atual) estilizar(atual,estiloBarra())};
 onresize=document.fonts.onloadingdone=()=>paginas.forEach(p=>p.campos.forEach(alinhar));
 for(const id of ['fonte','tam','cor','alh','alv']) $(id).oninput=mudou;
@@ -501,7 +552,7 @@ function bd(fn){
   }));
 }
 const falhou=e=>{console.error(e);$('lembrar').checked=false;$('aviso').textContent='Este navegador não deixou guardar o trabalho. Salve o PDF antes de fechar.'};
-const estado=()=>({rolagem:scrollY,paginas:paginas.map(p=>({marcas:p.marcas.map(limpo),imgs:p.imgs.map(limpo),campos:p.campos.map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,linha:c.linha,e:c.e,v:c.el.value}))}))});
+const estado=()=>({link:linkAtual,rolagem:scrollY,paginas:paginas.map(p=>({marcas:p.marcas.map(limpo),imgs:p.imgs.map(limpo),campos:p.campos.map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,linha:c.linha,e:c.e,v:c.el.value}))}))});
 const pode=()=>pronto&&$('lembrar').checked;
 function gravar(){clearTimeout(timer); if(pode()) bd(s=>s.put(estado(),'estado')).catch(falhou)}
 function guardarTudo(){if(pode()) bd(s=>{s.put(arquivoAtual,'pdf');return s.put(estado(),'estado')}).catch(falhou)}
@@ -528,10 +579,16 @@ $('lembrar').onchange=()=>{
   if(sim) guardarTudo(); else bd(s=>{s.delete('pdf');return s.delete('estado')}).catch(falhou);
 };
 try{$('lembrar').checked=localStorage.getItem('lembrar')!=='0'}catch(e){}
-if($('lembrar').checked&&window.pdfjsLib) (async()=>{
-  const pdf=await bd(s=>s.get('pdf')), salvo=await bd(s=>s.get('estado'));
-  if(pdf&&!paginas.length) await abrir(pdf,salvo);
-})().catch(falhou);
+(async()=>{
+  if(!window.pdfjsLib) return;
+  const m=location.hash.match(/^#(assinar|doc)=([\w-]+)\.([\w-]+)$/);
+  let pdf, salvo;
+  if($('lembrar').checked){
+    try{pdf=await bd(s=>s.get('pdf')); salvo=await bd(s=>s.get('estado'))}catch(e){falhou(e)}
+  }
+  if(m&&sb&&salvo?.link!==location.hash) await abrirLink(m[2],m[3]);
+  else if(pdf&&!paginas.length){linkAtual=salvo?.link||''; await abrir(pdf,salvo)}
+})();
 </script>
 </body>
 </html>
