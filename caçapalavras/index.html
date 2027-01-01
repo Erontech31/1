@@ -28,6 +28,9 @@ footer{text-align:center;color:#8190b6;font-size:.72rem;margin:24px 0}
 #playing .card:first-child{margin-left:-10px;margin-right:-10px;padding:12px 4px}
 #board{gap:2px}
 #board .cell{font-size:clamp(.9rem,5vw,1.45rem)}
+#board[data-size="5"] .cell{font-size:clamp(1.4rem,9vw,2.4rem)}
+#board[data-size="7"] .cell{font-size:clamp(1.15rem,7vw,2rem)}
+.word{overflow-wrap:anywhere;font-size:.75rem}
 </style>
 </head>
 <body>
@@ -53,6 +56,7 @@ footer{text-align:center;color:#8190b6;font-size:.72rem;margin:24px 0}
  </div>
  <div class="card" id="hostSettings">
   <h2>Configurações da partida</h2>
+  <label>Nível</label><select id="level" class="field"><option value="facil">Fácil (5×5)</option><option value="medio">Médio (7×7)</option><option value="dificil">Difícil (10×10)</option></select>
   <div class="settings">
    <div><label>Quantidade de rodadas</label><select id="roundCount" class="field"><option>3</option><option>5</option><option>7</option><option>10</option></select></div>
    <div><label>Tempo por rodada</label><select id="roundTime" class="field"><option value="30">30 segundos</option><option value="45">45 segundos</option><option value="60" selected>1 minuto</option><option value="90">1 min 30 s</option><option value="120">2 minutos</option><option value="180">3 minutos</option></select></div>
@@ -106,9 +110,13 @@ if(!playerId){playerId=(crypto.randomUUID?crypto.randomUUID():String(Date.now())
 let room=null, isHost=false, roomListener=null, timerInterval=null, pointerStart=null, selected=[], localFound=[], toastTimer=null, lastRoundKey="";
 const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ", accents="ÁÂÃÉÊÍÓÔÕÚÇ", MAX_MARKS=12;
 const marks=new Set();
-const WORD_BANK=("ESCOLA AMIZADE FAMÍLIA RESPEITO NATUREZA PLANETA CIÊNCIA HISTÓRIA LEITURA CULTURA MÚSICA ESPORTE ALEGRIA FLORESTA ANIMAIS CIDADANIA EDUCAÇÃO BRASIL ESTRELA OCEANO MONTANHA TECNOLOGIA COMPUTADOR PROFESSOR APRENDER AVENTURA LIBERDADE CORAGEM ENERGIA FUTURO LIVRO JANELA CIDADE CAMINHO SORRISO JARDIM PESSOAS TRABALHO ESCOLHA DESCOBERTA MATEMÁTICA PORTUGUÊS GEOGRAFIA HARMONIA "+
-"COOPERAÇÃO ESPERANÇA CRIANÇA CORAÇÃO ATENÇÃO CANÇÃO LIÇÃO BALANÇO CABEÇA ALMOÇO DANÇA PALHAÇO FOGÃO AVIÃO LIMÃO FEIJÃO ÁRVORE PÁSSARO RELÓGIO LÂMPADA BÚSSOLA ÔNIBUS SERTÃO FORRÓ MAÇÃ PAÇOCA AÇUDE SANFONA "+
-"ÁGUA ÂNCORA ALGODÃO AÇÚCAR BALÃO BAIÃO BEBÊ CÂMERA CAFÉ CAMINHÃO CHAPÉU CHIMPANZÉ CÍRCULO COLÉGIO CÓDIGO DICIONÁRIO DRAGÃO FÁBRICA FÉRIAS GAVIÃO JACARÉ LÁPIS LEÃO MAMÃO MÁGICA MÉDICO MELÃO MÁQUINA NÚMERO ÓCULOS ORQUÍDEA PÁGINA PÂNTANO PÊSSEGO PIÃO PRAÇA RÁDIO SABIÁ SÁBADO SAÚDE HERÓI IRMÃO TUBARÃO VIOLÃO VULCÃO XÍCARA QUÍMICA FÍSICA POÇO BÚFALO").normalize("NFC").split(" ");
+const LEVELS={facil:{size:5,label:"Fácil"},medio:{size:7,label:"Médio"},dificil:{size:10,label:"Difícil"}};
+/* 100 palavras por nível */
+const WORD_BANK={
+ facil:"SOL LUA MAR CÉU PÃO MÃO CÃO BOI GATO PATO SAPO RATO LOBO URSO ONÇA ANTA FOCA BODE VACA PEIXE ZEBRA TIGRE COBRA PORCO CABRA POMBO CISNE FLOR FOLHA RAIZ GALHO MATO RIO LAGO ILHA SERRA PRAIA AREIA PEDRA VENTO CHUVA NUVEM NEVE FOGO TERRA CAMPO MEL LEITE OVO ARROZ BOLO DOCE SUCO UVA PERA CAJU MANGA FIGO COCO AÇAÍ JACA LIMA MILHO SOPA SAL CHÁ MAÇÃ ROÇA CASA PORTA SALA TETO MURO RUA PONTE MESA SOFÁ CAMA COPO PRATO FACA PANO BOLA PIPA DADO JOGO TREM BARCO MOTO NAVE REMO VELA SINO FITA LAÇO BOCA NARIZ OLHO DENTE DEDO".split(" "),
+ medio:"ABACAXI BANANA LARANJA MORANGO GOIABA AMEIXA CEREJA PITANGA ACEROLA CENOURA BATATA TOMATE CEBOLA ABÓBORA PEPINO ALFACE REPOLHO COELHO CAVALO OVELHA GALINHA GIRAFA MACACO RAPOSA BALEIA CORUJA TUCANO GAIVOTA PINGUIM FORMIGA ABELHA ARANHA VIOLETA CADEIRA ARMÁRIO COZINHA QUINTAL TELHADO ESCADA PANELA COLHER TOALHA ESPELHO TAPETE CORTINA SAPATO CAMISA VESTIDO CASACO MOCHILA CADERNO CANETA TESOURA PINCEL AGENDA MERCADO PADARIA IGREJA CINEMA TEATRO ESTRADA AVENIDA FAZENDA DESERTO COLINA COMETA GALÁXIA FOGUETE VIAGEM FESTEJO TAMBOR FLAUTA PINTOR PADEIRO MÉDICA CANTOR CORDEL RABECA CUSCUZ TAPIOCA CANJICA PAMONHA COCADA SORVETE IOGURTE QUEIJO SEMENTE ORVALHO NEBLINA TROVÃO SOLIDÃO PAIXÃO CARINHO VITÓRIA JUSTIÇA MARRECO CIGARRA BESOURO MINHOCA JUMENTO".split(" "),
+ dificil:"BORBOLETA TARTARUGA ELEFANTE CROCODILO HIPOPÓTAMO JOANINHA CAPIVARA TAMANDUÁ ARIRANHA BEIJAFLOR CAMALEÃO ESCORPIÃO CARANGUEJO LAGARTIXA VAGALUME CENTOPEIA GAFANHOTO PASSARINHO JABUTICABA TANGERINA MARACUJÁ CARAMBOLA FRAMBOESA BETERRABA BERINJELA MANDIOCA CEBOLINHA BRIGADEIRO CHOCOLATE LIMONADA MACARRÃO SANDUÍCHE GELADEIRA COBERTOR TELEVISÃO TELEFONE CHUVEIRO BICICLETA AUTOMÓVEL CAMINHADA AEROPORTO RODOVIÁRIA BIBLIOTECA PREFEITURA SORVETERIA PAPELARIA UNIVERSO ASTRONAUTA TELESCÓPIO TEMPESTADE RELÂMPAGO PRIMAVERA AMANHECER ENTARDECER HORIZONTE CORRENTEZA CHAPADÃO CAATINGA PANTANAL AMAZÔNIA CONTINENTE PENÍNSULA SANFONEIRO REPENTISTA ARTESANATO ESCULTURA FOTOGRAFIA LITERATURA GRAMÁTICA ALFABETO CALENDÁRIO TRIÂNGULO QUADRADO RETÂNGULO AGRICULTOR JARDINEIRO PEDREIRO COSTUREIRA MOTORISTA ENGENHEIRO ARQUITETO JORNALISTA ENFERMEIRA COZINHEIRO SAPATEIRO GENTILEZA CONFIANÇA PACIÊNCIA GRATIDÃO HUMILDADE SABEDORIA AMIZADES CARIDADE FELICIDADE TRANSPORTE CARROSSEL AMARELINHA CACHOEIRAS PIQUENIQUE ALVORADA".split(" ")
+};
 function notify(msg){$("toast").textContent=msg;$("toast").classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.add("hidden"),2600)}
 function show(name){screens.forEach(s=>$(s).classList.toggle("hidden",s!==name))}
 function setConnection(label,color){$("connection").textContent=label;$("connection").style.color=color}
@@ -133,29 +141,32 @@ try {
 function requireDb(){if(!db){notify("Firebase não inicializado. Veja a mensagem no indicador superior e o console do navegador.");return false}return true}
 function cleanName(){return $("name").value.trim().replace(/[<>]/g,"").slice(0,18)}
 function code4(){return String(Math.floor(1000+Math.random()*9000))}
-function makeRound(){
- /* histórico no aparelho do anfitrião: evita repetir palavras e posições iniciais */
+function shuffle(list){const a=[...list];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function makeRound(level,matchUsed){
+ const size=LEVELS[level].size,key="cw_history_"+level;
+ /* nunca repete na partida; entre partidas, só repete depois de usar as 100 */
  let hist={words:[],starts:[]};
- try{hist=JSON.parse(localStorage.getItem("cw_history"))||hist}catch(e){}
+ try{hist=JSON.parse(localStorage.getItem(key))||hist}catch(e){}
  let used=hist.words;
- if(WORD_BANK.filter(w=>!used.includes(w)).length<3)used=used.slice(-3);
- const pool=WORD_BANK.filter(w=>!used.includes(w));
+ const free=WORD_BANK[level].filter(w=>!matchUsed.includes(w));
+ let pool=free.filter(w=>!used.includes(w));
+ if(pool.length<3){used=[...matchUsed];pool=free}
  const dirs=[[0,1],[1,0],[1,1],[1,-1],[0,-1],[-1,0],[-1,-1],[-1,1]];
  let words,grid,placements;
  do{
-  words=[...pool].sort(()=>Math.random()-.5).slice(0,3);
-  grid=Array.from({length:10},()=>Array(10).fill(""));placements=[];
+  words=shuffle(pool).slice(0,3);
+  grid=Array.from({length:size},()=>Array(size).fill(""));placements=[];
   for(const word of words){for(let t=0;t<500;t++){
-   const [dr,dc]=dirs[Math.floor(Math.random()*8)],r=Math.floor(Math.random()*10),c=Math.floor(Math.random()*10);
+   const [dr,dc]=dirs[Math.floor(Math.random()*8)],r=Math.floor(Math.random()*size),c=Math.floor(Math.random()*size);
    const er=r+dr*(word.length-1),ec=c+dc*(word.length-1);
-   if(er<0||er>9||ec<0||ec>9||hist.starts.includes(`${r}-${c}`))continue;
+   if(er<0||er>=size||ec<0||ec>=size||hist.starts.includes(`${r}-${c}`))continue;
    if([...word].some((ch,i)=>grid[r+dr*i][c+dc*i]&&grid[r+dr*i][c+dc*i]!==ch))continue;
    [...word].forEach((ch,i)=>grid[r+dr*i][c+dc*i]=ch);
    placements.push({word,cells:[...word].map((_,i)=>`${r+dr*i}-${c+dc*i}`)});break;
   }}
  }while(placements.length<3);
- for(let r=0;r<10;r++)for(let c=0;c<10;c++)if(!grid[r][c]){const set=Math.random()<.12?accents:alphabet;grid[r][c]=set[Math.floor(Math.random()*set.length)]}
- try{localStorage.setItem("cw_history",JSON.stringify({words:[...used,...words],starts:placements.map(p=>p.cells[0])}))}catch(e){}
+ for(let r=0;r<size;r++)for(let c=0;c<size;c++)if(!grid[r][c]){const set=Math.random()<.12?accents:alphabet;grid[r][c]=set[Math.floor(Math.random()*set.length)]}
+ try{localStorage.setItem(key,JSON.stringify({words:[...used,...words],starts:placements.map(p=>p.cells[0])}))}catch(e){}
  return {words,grid,placements};
 }
 function playerRecord(name,host){return {name,host:!!host,score:0,found:{},online:true,joinedAt:Date.now()}}
@@ -163,7 +174,7 @@ async function createRoom(){
  if(!requireDb())return;const name=cleanName();if(!name)return notify("Digite seu nome primeiro.");
  let code,ref,available=false;for(let i=0;i<20;i++){code=code4();ref=db.ref("rooms/"+code);const snap=await ref.get();if(!snap.exists()){available=true;break}}
  if(!available)return notify("Não foi possível gerar um código. Tente novamente.");
- const data={code,status:"lobby",hostId:playerId,createdAt:firebase.database.ServerValue.TIMESTAMP,settings:{rounds:3,seconds:60},currentRound:0,round:{},players:{[playerId]:playerRecord(name,true)}};
+ const data={code,status:"lobby",hostId:playerId,createdAt:firebase.database.ServerValue.TIMESTAMP,settings:{rounds:3,seconds:60,level:"facil"},currentRound:0,round:{},players:{[playerId]:playerRecord(name,true)}};
  try{await ref.set(data);await enterRoom(code,true)}catch(e){notify("Erro ao criar sala: "+e.message)}
 }
 async function enterRoom(code,host=false){
@@ -193,12 +204,14 @@ function renderRoom(){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function startGame(){
  if(!isHost||!room)return;const rounds=Number($("roundCount").value),seconds=$("useTime").checked?Number($("roundTime").value):0;
- await roomRef.update({status:"playing",settings:{rounds,seconds},currentRound:1,round:createRoundData(seconds)});
+ const level=$("level").value,round=createRoundData(seconds,level,[]);
+ await roomRef.update({status:"playing",settings:{rounds,seconds,level},currentRound:1,usedWords:round.words,round});
 }
-function createRoundData(seconds){const r=makeRound();return {...r,startedAt:Date.now(),endsAt:seconds?Date.now()+Number(seconds)*1000:0,foundBy:{}}}
+function createRoundData(seconds,level,used){const r=makeRound(level,used);return {...r,startedAt:Date.now(),endsAt:seconds?Date.now()+Number(seconds)*1000:0,foundBy:{}}}
 async function startNextRound(){
  if(!isHost||!room)return;if(room.currentRound>=room.settings.rounds){await roomRef.update({status:"finished"});return}
- await roomRef.update({status:"playing",currentRound:room.currentRound+1,round:createRoundData(room.settings.seconds)});
+ const used=room.usedWords||[],round=createRoundData(room.settings.seconds,room.settings.level||"dificil",used);
+ await roomRef.update({status:"playing",currentRound:room.currentRound+1,usedWords:[...used,...round.words],round});
 }
 function renderGame(){
  const r=room.round||{};if(!r.grid)return;
@@ -207,6 +220,7 @@ function renderGame(){
  const key=`${roomId}-${room.currentRound}-${r.startedAt}`;
  if(key!==lastRoundKey){
   lastRoundKey=key;marks.clear();localFound=[];selected=[];pointerStart=null;
+  $("board").style.gridTemplateColumns=`repeat(${r.grid.length},minmax(0,1fr))`;$("board").dataset.size=r.grid.length;
   $("board").innerHTML=r.grid.flatMap((row,ri)=>row.map((letter,ci)=>`<div class="cell" data-cell="${ri}-${ci}">${letter}</div>`)).join("");
  }
  paint();
