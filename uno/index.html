@@ -31,6 +31,15 @@ input{width:100%;background:#0d241b;color:white;border:1px solid #ffffff35;borde
 .actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}.actions button{padding:10px 17px;border-radius:10px}.draw{background:#f4d36d;color:#263322}.uno{background:#d92e3c;color:white}.note{text-align:center;color:#e1eee6;font-size:12px;margin-top:12px}
 .modalback{position:fixed;inset:0;background:#0009;display:grid;place-items:center;z-index:10;padding:20px}.modal{background:#17362b;border:1px solid #ffffff35;border-radius:18px;padding:25px;text-align:center;max-width:360px;width:100%}.colors{display:flex;gap:10px;justify-content:center;margin-top:17px}.colors button{width:48px;height:48px;border-radius:50%;border:3px solid white}
 @media(max-width:650px){main{margin:18px auto}.homegrid{grid-template-columns:1fr}.option p{min-height:0}.table{min-height:570px;border-width:8px;border-radius:35px;padding:10px}.arena{min-height:535px}.centerplay{gap:20px}.card{width:67px;height:101px}.opponents{gap:6px}.seat{min-width:75px;padding:7px;font-size:12px}.hand{justify-content:flex-start}.hand .card{width:55px;height:83px}.brand{font-size:21px}}
+.seat{opacity:.5}.seat.active{opacity:1;background:var(--gold);color:#263322;box-shadow:0 0 22px var(--gold);transform:scale(1.08)}.seat.active small{color:#263322;font-weight:800}
+.turnline{display:inline-block;padding:7px 20px;border-radius:30px;background:#0008}.mine .turnline{background:var(--gold);color:#263322;font-size:22px}
+.hand .card:disabled{opacity:.3;filter:grayscale(.8)}.mine .hand .card{box-shadow:0 0 14px 3px var(--gold);filter:brightness(1.12)}
+#voteCard{display:flex;justify-content:center;margin:14px 0}
+.centerplay{display:grid;grid-template-columns:1fr auto 1fr;width:100%;gap:6px}.centerplay>*{grid-row:1;justify-self:center;min-width:0}.playinfo{grid-column:1}.mid{grid-column:2}.buy{grid-column:3}
+#stack{position:relative;width:clamp(116px,22vw,170px);height:clamp(150px,24vw,210px)}#stack .card{position:absolute;inset:0;margin:auto;cursor:default}
+.buy .card{box-shadow:3px 3px 0 #fff,4px 4px 0 #951d2c,7px 7px 0 #fff,8px 8px 0 #951d2c,0 12px 16px #0007}
+#stack .drop{animation:drop .4s ease-out}@keyframes drop{from{translate:0 -70px;scale:1.5;opacity:0}}
+@media(prefers-reduced-motion:reduce){#stack .drop{animation:none}}
 </style>
 </head>
 <body>
@@ -55,15 +64,16 @@ input{width:100%;background:#0d241b;color:white;border:1px solid #ffffff35;borde
 <div class="table"><div class="arena">
 <div class="opponents" id="opponents"></div>
 <div class="centerplay">
-<div class="pile"><div class="card back" id="drawPile"><span>UNO</span></div><label>Comprar</label></div>
+<div class="pile buy"><div class="card back" id="drawPile"><span>UNO</span></div><label>Comprar</label></div>
 <div class="playinfo"><div class="direction" id="direction">↻</div><p id="turnText">Aguardando...</p><p id="colorText"></p></div>
-<div class="pile"><div class="card red" id="discardCard"><span>7</span></div><label>Descarte</label></div>
+<div class="pile mid"><div id="stack"></div><label>Mesa</label></div>
 </div>
-<div class="handarea"><div class="turnline" id="myTurn">Suas cartas</div><div class="hand" id="myHand"></div><div class="actions"><button class="draw" id="drawBtn">Comprar carta</button><button class="uno" id="unoBtn">UNO!</button></div><div class="note" id="gameNote">Jogue uma carta da mesma cor ou do mesmo símbolo.</div></div>
+<div class="handarea"><div class="turnline" id="myTurn">Suas cartas</div><div class="hand" id="myHand"></div><div class="actions"><button class="draw" id="drawBtn">Comprar carta</button><button class="uno" id="unoBtn">UNO!</button></div><div class="note" id="gameNote">Mesma cor ou mesmo número passa direto. Outra carta vai para votação.</div></div>
 </div></div>
 </section>
 </main>
 <div class="modalback hidden" id="colorModal"><div class="modal"><h2>Escolha a próxima cor</h2><p>Qual cor deve continuar?</p><div class="colors"><button data-color="red" style="background:#df343b"></button><button data-color="blue" style="background:#2876d8"></button><button data-color="green" style="background:#159b62"></button><button data-color="yellow" style="background:#e8bd25"></button></div></div></div>
+<div class="modalback hidden" id="voteModal"><div class="modal"><h2>⚠️ Aceita esta carta?</h2><p id="voteText"></p><div id="voteCard"></div><div class="actions"><button class="draw" id="yesBtn">Aceitar</button><button class="uno" id="noBtn">Não aceitar</button></div></div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getDatabase, ref, get, set, update, onValue, runTransaction, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -90,7 +100,7 @@ function show(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidd
 function msg(t){$("homeError").textContent=t}
 function shuffled(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function deck(){let d=[];for(const c of colors){d.push({c,v:"0"});for(let n=1;n<=9;n++)for(let k=0;k<2;k++)d.push({c,v:String(n)});for(const v of ["+2","skip","reverse"])for(let k=0;k<2;k++)d.push({c,v})}for(let k=0;k<4;k++){d.push({c:"wild",v:"wild"},{c:"wild",v:"+4"})}return shuffled(d)}
-function freshGame(players){let d=deck(),ps={};players.forEach(p=>ps[p.id]={...p,hand:d.splice(0,7)});let first=d.shift();while(first.c==="wild"){d.push(first);first=d.shift()}return {players:ps,order:players.map(p=>p.id),turn:0,direction:1,deck:d,discard:[first],activeColor:first.c,status:"playing",lastAction:"A partida começou!"}}
+function freshGame(players){let d=deck(),ps={};players.forEach(p=>ps[p.id]={...p,hand:d.splice(0,7)});let start=Math.floor(Math.random()*players.length);let first=d.shift();while(first.c==="wild"){d.push(first);first=d.shift()}return {players:ps,order:players.map(p=>p.id),turn:start,direction:1,deck:d,discard:[first],activeColor:first.c,status:"playing",lastAction:"🎲 Sorteio: "+players[start].name+" começa!"}}
 function nextIndex(g,steps=1){return (g.turn+g.direction*steps+g.order.length*10)%g.order.length}
 function valid(card,top,color){return card.c==="wild"||card.c===color||card.v===top.v}
 function playerList(g){return g.order.map(id=>g.players[id]).filter(Boolean)}
@@ -101,28 +111,41 @@ $("lobbyPlayers").innerHTML="";Object.values(r.players||{}).forEach(p=>{let d=do
 if(r.game?.status==="playing"||r.game?.status==="finished"){show("game");renderGame(r.game)}else{show("lobby");$("startBtn").disabled=r.host!==playerId||Object.keys(r.players||{}).length<2;$("startBtn").textContent=Object.keys(r.players||{}).length<2?"Aguardando pelo menos 2 jogadores":"Iniciar partida"}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function renderGame(g){let ps=playerList(g),me=g.players[playerId];if(!me)return;me.hand||=[];
-$("opponents").innerHTML="";ps.filter(p=>p.id!==playerId).forEach(p=>{let i=g.order.indexOf(p.id),active=i===g.turn,d=document.createElement("div");d.className="seat"+(active?" active":"");d.innerHTML="<strong>"+escapeHtml(p.name)+"</strong><small>"+(p.hand?.length??0)+" cartas</small>";$("opponents").append(d)});
-let top=g.discard[g.discard.length-1];$("discardCard").className="card "+(g.activeColor==="wild"?"wild":g.activeColor);$("discardCard").innerHTML="<span>"+(top.v==="reverse"?"↻":top.v==="skip"?"⊘":top.v)+"</span>";
-$("direction").textContent=g.direction===1?"↻":"↺";$("colorText").textContent="Cor atual: "+({red:"vermelho",blue:"azul",green:"verde",yellow:"amarelo"}[g.activeColor]||"");let activeId=g.order[g.turn],active=g.players[activeId];$("turnText").textContent="Vez de "+(activeId===playerId?"você":active?.name||"outro jogador");$("myTurn").textContent=activeId===playerId?"É sua vez!":"Aguarde sua vez — "+(active?.name||"");
-$("myHand").innerHTML="";let isTurn=activeId===playerId&&g.status==="playing";me.hand.forEach((c,i)=>{let ok=valid(c,top,g.activeColor);$("myHand").append(cardNode(c,!isTurn||!ok,()=>playCard(i)))});
+$("opponents").innerHTML="";ps.filter(p=>p.id!==playerId).forEach(p=>{let i=g.order.indexOf(p.id),active=i===g.turn,d=document.createElement("div");d.className="seat"+(active?" active":"");d.innerHTML="<strong>"+escapeHtml(p.name)+"</strong><small>"+(p.hand?.length??0)+" cartas"+(active?" • ▶ JOGANDO":" • aguardando")+"</small>";$("opponents").append(d)});
+let top=g.discard[g.discard.length-1];let from=Math.max(0,g.discard.length-8),key=g.discard.length+top.c+top.v;
+$("stack").replaceChildren(...g.discard.slice(from).map((c,k)=>{let n=from+k,last=n===g.discard.length-1,el=cardNode(last&&c.c==="wild"?{c:g.activeColor,v:c.v}:c,true);
+el.style.transform=`translate(${(n*29)%19-9}px,${(n*17)%15-7}px) rotate(${(n*47)%33-16}deg)`;if(last&&key!==lastTop)el.classList.add("drop");return el}));lastTop=key;
+$("direction").textContent=g.direction===1?"↻":"↺";$("colorText").textContent="Cor atual: "+({red:"vermelho",blue:"azul",green:"verde",yellow:"amarelo"}[g.activeColor]||"");let activeId=g.order[g.turn],active=g.players[activeId];$("turnText").textContent="Vez de "+(activeId===playerId?"você":active?.name||"outro jogador");$("myTurn").textContent=activeId===playerId?"🟡 SUA VEZ! Escolha uma carta":"Aguarde sua vez — "+(active?.name||"");
+$("myHand").innerHTML="";let isTurn=activeId===playerId&&g.status==="playing"&&!g.pending;$("myHand").parentNode.classList.toggle("mine",isTurn);me.hand.forEach((c,i)=>{$("myHand").append(cardNode(c,!isTurn,()=>playCard(i)))});
+let q=g.status==="playing"&&g.pending,ask=q&&q.by!==playerId&&q.votes?.[playerId]===undefined;$("voteModal").classList.toggle("hidden",!ask);
+if(q)$("myTurn").textContent=q.by===playerId?"⏳ A mesa está decidindo…":"⏳ Votação em andamento";
+if(ask){$("voteText").textContent=g.players[q.by].name+" jogou "+nomeCarta(q.card.v,q.card.c)+". Na mesa está "+nomeCarta(top.v,g.activeColor)+".";$("voteCard").replaceChildren(cardNode(q.card,true))}
 $("drawBtn").disabled=!isTurn;$("unoBtn").disabled=me.hand.length!==1||g.status!=="playing";$("gameNote").textContent=g.status==="finished"?(g.winner===playerId?"Você venceu! 🎉":g.players[g.winner]?.name+" venceu!"):(g.lastAction||"Jogue uma carta da mesma cor ou do mesmo símbolo.");$("gameStatus").textContent=g.status==="finished"?"Partida encerrada":"Partida em andamento"}
 function transactGame(mutator){return runTransaction(ref(db,"rooms/"+roomCode+"/game"),g=>{if(!g||g.status!=="playing")return;g.deck||=[];return mutator(g)||undefined})}
 async function playCard(i){let chosen=null;let snapshot=currentRoom.game,hand=snapshot?.players?.[playerId]?.hand;if(!hand||!hand[i])return;chosen=hand[i];if(chosen.c==="wild"){$("colorModal").classList.remove("hidden");$("colorModal").dataset.index=i;return}await applyPlay(i,null)}
-async function applyPlay(i,color){let result=await transactGame(g=>{if(g.order[g.turn]!==playerId)return;let p=g.players[playerId],c=p.hand[i],top=g.discard[g.discard.length-1];if(!c||!valid(c,top,g.activeColor))return; p.hand.splice(i,1);g.discard.push(c);g.activeColor=color||c.c;let skip=1;
+function doPlay(g,id,i,color){let p=g.players[id],c=p.hand[i];p.hand.splice(i,1);g.discard.push(c);g.activeColor=color||c.c;let skip=1;
 if(c.v==="reverse"){g.direction*=-1;if(g.order.length===2)skip=2}
 if(c.v==="skip")skip=2;
 if(c.v==="+2"||c.v==="+4"){let target=g.players[g.order[nextIndex(g,1)]];let count=c.v==="+2"?2:4;for(let k=0;k<count;k++){if(!g.deck.length)g.deck=shuffled(g.discard.splice(0,g.discard.length-1));if(g.deck.length)target.hand.push(g.deck.pop())}skip=2}
 if(p.hand.length===0){g.status="finished";g.winner=playerId;g.lastAction=p.name+" venceu a partida!";return g}
-g.turn=nextIndex(g,skip);g.lastAction=p.name+" jogou "+c.v+".";return g});$("colorModal").classList.add("hidden")}
+g.turn=nextIndex(g,skip);g.lastAction=p.name+" jogou "+c.v+".";return g}
+async function applyPlay(i,color){await transactGame(g=>{if(g.pending||g.order[g.turn]!==playerId)return;let c=g.players[playerId].hand[i];if(!c)return;if(!valid(c,g.discard[g.discard.length-1],g.activeColor)){g.pending={by:playerId,i,card:c};return g}return doPlay(g,playerId,i,color)});$("colorModal").classList.add("hidden")}
+let lastTop;const corPt={red:"vermelho",blue:"azul",green:"verde",yellow:"amarelo"};
+const nomeCarta=(v,c)=>({reverse:"Inverter",skip:"Bloqueio"}[v]||v)+" "+(corPt[c]||"");
+function vote(yes){transactGame(g=>{let q=g.pending;if(!q||q.by===playerId)return;q.votes||={};q.votes[playerId]=yes;let n=g.order.length-1,v=Object.values(q.votes),s=v.filter(x=>x).length,nome=g.players[q.by].name;
+if(s*2>n){delete g.pending;doPlay(g,q.by,q.i,q.card.c);if(g.status==="playing")g.lastAction="✅ A mesa aceitou a carta de "+nome+"."}
+else if((v.length-s)*2>=n){delete g.pending;g.lastAction="❌ A mesa recusou a carta de "+nome+". Jogue outra ou compre."}
+return g})}
+$("yesBtn").onclick=()=>vote(true);$("noBtn").onclick=()=>vote(false);
 $("colorModal").querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>applyPlay(Number($("colorModal").dataset.index),b.dataset.color)));
-async function draw(){await transactGame(g=>{if(g.order[g.turn]!==playerId)return;let p=g.players[playerId];if(!g.deck.length){let top=g.discard.pop();g.deck=shuffled(g.discard);g.discard=[top]}if(g.deck.length)p.hand.push(g.deck.pop());g.turn=nextIndex(g,1);g.lastAction=p.name+" comprou uma carta.";return g})}
+async function draw(){await transactGame(g=>{if(g.pending||g.order[g.turn]!==playerId)return;let p=g.players[playerId];if(!g.deck.length){let top=g.discard.pop();g.deck=shuffled(g.discard);g.discard=[top]}if(g.deck.length)p.hand.push(g.deck.pop());g.turn=nextIndex(g,1);g.lastAction=p.name+" comprou uma carta.";return g})}
 async function createRoom(){let name=$("createName").value.trim();if(!name)return msg("Digite seu nome.");if(!db)return msg("Configure o Firebase no código antes de criar salas.");playerName=name;let code=null;for(let tries=0;tries<90;tries++){let n=String(10+Math.floor(Math.random()*90)),r=ref(db,"rooms/"+n),res=await runTransaction(r,old=>old===null?{host:playerId,players:{[playerId]:{id:playerId,name}},createdAt:Date.now()}:undefined);if(res.committed){code=n;break}}if(!code)return msg("Não foi possível encontrar um código livre. Tente novamente.");roomCode=code;listen()}
 async function joinRoom(){let name=$("joinName").value.trim(),code=$("joinCode").value.trim();if(!name||!/^(?:[1-9]\d)$/.test(code))return msg("Informe seu nome e um código entre 10 e 99.");if(!db)return msg("Configure o Firebase no código antes de entrar.");let r=ref(db,"rooms/"+code),s=await get(r);if(!s.exists())return msg("Sala não encontrada. Confira o código.");if(s.val().game?.status==="playing")return msg("Essa partida já começou.");if(Object.keys(s.val().players||{}).length>=8)return msg("A sala já está cheia (máximo de 8 jogadores).");playerName=name;roomCode=code;await update(ref(db,"rooms/"+code+"/players/"+playerId),{id:playerId,name});listen()}
 $("createBtn").onclick=createRoom;$("joinBtn").onclick=joinRoom;
 $("startBtn").onclick=async()=>{let r=currentRoom;if(r.host!==playerId||Object.keys(r.players||{}).length<2)return;let ps=Object.values(r.players);await set(ref(db,"rooms/"+roomCode+"/game"),freshGame(ps))};
 $("drawBtn").onclick=draw;$("unoBtn").onclick=()=>{transactGame(g=>{if(g.order[g.turn]!==playerId||g.players[playerId].hand.length!==1)return;g.lastAction=g.players[playerId].name+" gritou UNO!";return g})};
 $("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText("Entre na minha sala de UNO! Código: "+roomCode);$("copyBtn").textContent="Convite copiado!"}catch{$("copyBtn").textContent="Código: "+roomCode}};
-async function leave(){if(unsubscribe)unsubscribe();unsubscribe=null;roomCode=null;currentRoom=null;show("home")}
+async function leave(){if(unsubscribe)unsubscribe();unsubscribe=null;roomCode=null;currentRoom=null;$("voteModal").classList.add("hidden");show("home")}
 $("leaveLobby").onclick=leave;$("leaveGame").onclick=leave;
 if(configured){try{const app=initializeApp(firebaseConfig);db=getDatabase(app);$("connection").textContent="Firebase conectado";$("connection").style.color="#8ee4ad"}catch(e){$("connection").textContent="Erro na configuração Firebase";console.error(e)}}else{$("connection").textContent="Aguardando configuração Firebase"}
 </script>
