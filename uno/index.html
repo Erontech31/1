@@ -40,7 +40,16 @@ input{width:100%;background:#0d241b;color:white;border:1px solid #ffffff35;borde
 .buy .card{box-shadow:3px 3px 0 #fff,4px 4px 0 #951d2c,7px 7px 0 #fff,8px 8px 0 #951d2c,0 12px 16px #0007}
 #stack .drop{animation:drop .4s ease-out}@keyframes drop{from{translate:0 -70px;scale:1.5;opacity:0}}
 @media(prefers-reduced-motion:reduce){#stack .drop{animation:none}}
-.seat:has(button){opacity:1}.seat button{background:#d92e3c;color:#fff;border-radius:8px;margin-top:5px;padding:5px 12px}
+.seat:has(.catch){opacity:1}.seat .catch{background:#d92e3c;color:#fff;border-radius:8px;margin-top:5px;padding:5px 12px}
+.seat .tom{display:block;margin:6px auto 0;background:#ffffff22;border-radius:8px;padding:3px 12px;font-size:18px}
+#reactions{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:10px}#reactions button{font-size:23px;background:#ffffff1c;border-radius:50%;width:44px;height:44px}
+.fx{position:fixed;pointer-events:none;z-index:20;text-align:center;font-weight:800;text-shadow:0 2px 4px #000}
+.fly{bottom:12%;font-size:15px;animation:fly 2.6s ease-out forwards}.fly b{display:block;font-size:54px}
+@keyframes fly{70%{opacity:1}to{translate:0 -65vh;opacity:0}}
+.splat{width:min(80vw,380px);aspect-ratio:1;display:grid;place-content:center;font-size:90px;animation:splat 5s linear forwards;background:radial-gradient(circle,#d9262ee8 0 30%,transparent 31%),radial-gradient(circle at 22% 28%,#d9262e 0 11%,transparent 12%),radial-gradient(circle at 80% 22%,#b91c24 0 8%,transparent 9%),radial-gradient(circle at 78% 72%,#d9262e 0 14%,transparent 15%),radial-gradient(circle at 25% 78%,#b91c24 0 9%,transparent 10%),radial-gradient(circle at 52% 88%,#d9262e 0 7%,transparent 8%)}
+.splat small{font-size:18px}
+@keyframes splat{0%{scale:.1;opacity:1}7%{scale:1.1;opacity:1}12%{scale:1}100%{opacity:0;translate:0 50px}}
+.toast{top:72px;left:50%;translate:-50% 0;background:#000c;padding:8px 16px;border-radius:20px;white-space:nowrap;font-size:14px}
 </style>
 </head>
 <body>
@@ -69,7 +78,7 @@ input{width:100%;background:#0d241b;color:white;border:1px solid #ffffff35;borde
 <div class="playinfo"><div class="direction" id="direction">↻</div><p id="turnText">Aguardando...</p><p id="colorText"></p></div>
 <div class="pile mid"><div id="stack"></div><label>Mesa</label></div>
 </div>
-<div class="handarea"><div class="turnline" id="myTurn">Suas cartas</div><div class="hand" id="myHand"></div><div class="actions"><button class="draw" id="drawBtn">Comprar carta</button><button class="uno" id="unoBtn">UNO!</button><button class="draw hidden" id="againBtn">🔁 Jogar de novo</button></div><div class="note" id="gameNote">Mesma cor ou mesmo número passa direto. Outra carta vai para votação.</div></div>
+<div class="handarea"><div class="turnline" id="myTurn">Suas cartas</div><div class="hand" id="myHand"></div><div class="actions"><button class="draw" id="drawBtn">Comprar carta</button><button class="uno" id="unoBtn">UNO!</button><button class="draw hidden" id="againBtn">🔁 Jogar de novo</button></div><div id="reactions"></div><div class="note" id="gameNote">Mesma cor ou mesmo número passa direto. Outra carta vai para votação.</div></div>
 </div></div>
 </section>
 </main>
@@ -106,13 +115,13 @@ function nextIndex(g,steps=1){return (g.turn+g.direction*steps+g.order.length*10
 function valid(card,top,color){return card.c==="wild"||card.c===color||card.v===top.v}
 function playerList(g){return g.order.map(id=>g.players[id]).filter(Boolean)}
 function cardNode(card,disabled=false,click=null){let b=document.createElement("button");b.className="card "+(card.c==="wild"?"wild":card.c);b.innerHTML="<span>"+(card.v==="reverse"?"↻":card.v==="skip"?"⊘":card.v)+"</span>";b.disabled=disabled;if(click)b.addEventListener("click",click);return b}
-function listen(){localStorage.setItem("unoRoom",roomCode);if(unsubscribe)unsubscribe();unsubscribe=onValue(ref(db,"rooms/"+roomCode),snap=>{currentRoom=snap.val();if(!currentRoom?.players?.[playerId]){leaveLocal();msg("Você não está mais nessa sala.");return}render()})}
+function listen(){localStorage.setItem("unoRoom",roomCode);if(unsubscribe)unsubscribe();unsubscribe=onValue(ref(db,"rooms/"+roomCode),snap=>{currentRoom=snap.val();if(!currentRoom?.players?.[playerId]){leaveLocal();msg("Você não está mais nessa sala.");return}showFx(currentRoom.fx);render()})}
 function render(){let r=currentRoom;if(!r)return;let players=playerList(r.game||{order:Object.keys(r.players||{}),players:r.players||{}});$("roomCode").textContent=roomCode;$("gameRoomCode").textContent=roomCode;
 $("lobbyPlayers").innerHTML="";Object.values(r.players||{}).forEach(p=>{let d=document.createElement("div");d.className="playerpill";d.innerHTML="<b>"+escapeHtml(p.name)+"</b><small>"+(p.id===r.host?"Anfitrião":"Pronto para jogar")+"</small>";$("lobbyPlayers").append(d)});
 if(r.game?.status==="playing"||(r.game?.status==="finished"&&r.game.players?.[playerId])){show("game");renderGame(r.game)}else{prev=null;show("lobby");$("startBtn").disabled=r.host!==playerId||Object.keys(r.players||{}).length<2;$("startBtn").textContent=Object.keys(r.players||{}).length<2?"Aguardando pelo menos 2 jogadores":"Iniciar partida"}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function renderGame(g){let ps=playerList(g),me=g.players[playerId];if(!me)return;me.hand||=[];sounds(g);
-$("opponents").innerHTML="";ps.filter(p=>p.id!==playerId).forEach(p=>{let i=g.order.indexOf(p.id),active=i===g.turn,d=document.createElement("div");d.className="seat"+(active?" active":"");d.innerHTML="<strong>"+escapeHtml(p.name)+"</strong><small>"+(p.hand?.length??0)+" cartas"+(active?" • ▶ JOGANDO":" • aguardando")+"</small>";if(g.status==="playing"&&p.hand?.length===1&&!g.uno?.[p.id]){let x=document.createElement("button");x.textContent="Pegar!";x.onclick=()=>catchUno(p.id);d.append(x)}$("opponents").append(d)});
+$("opponents").innerHTML="";ps.filter(p=>p.id!==playerId).forEach(p=>{let i=g.order.indexOf(p.id),active=i===g.turn,d=document.createElement("div");d.className="seat"+(active?" active":"");d.innerHTML="<strong>"+escapeHtml(p.name)+"</strong><small>"+(p.hand?.length??0)+" cartas"+(active?" • ▶ JOGANDO":" • aguardando")+"</small>";if(g.status==="playing"&&p.hand?.length===1&&!g.uno?.[p.id]){let x=document.createElement("button");x.className="catch";x.textContent="Pegar!";x.onclick=()=>catchUno(p.id);d.append(x)}let t=document.createElement("button");t.className="tom";t.textContent="🍅";t.setAttribute("aria-label","Jogar tomate em "+p.name);t.onclick=()=>sendFx("🍅",p.id);d.append(t);$("opponents").append(d)});
 let top=g.discard[g.discard.length-1];let from=Math.max(0,g.discard.length-8),key=g.discard.length+top.c+top.v;
 $("stack").replaceChildren(...g.discard.slice(from).map((c,k)=>{let n=from+k,last=n===g.discard.length-1,el=cardNode(last&&c.c==="wild"?{c:g.activeColor,v:c.v}:c,true);
 el.style.transform=`translate(${(n*29)%19-9}px,${(n*17)%15-7}px) rotate(${(n*47)%33-16}deg)`;if(last&&key!==lastTop)el.classList.add("drop");return el}));lastTop=key;
@@ -166,7 +175,17 @@ $("startBtn").onclick=async()=>{let r=currentRoom;if(r.host!==playerId||Object.k
 $("drawBtn").onclick=draw;$("unoBtn").onclick=()=>transactGame(g=>{let n=g.players[playerId]?.hand?.length;if(g.uno[playerId]||!(n===1||(n===2&&g.order[g.turn]===playerId)))return;g.uno[playerId]=true;g.lastAction=g.players[playerId].name+" gritou UNO!";return g});
 function catchUno(id){transactGame(g=>{let p=g.players[id];if(g.uno[id]||p?.hand?.length!==1)return;for(let k=0;k<2;k++){if(!g.deck.length)g.deck=shuffled(g.discard.splice(0,g.discard.length-1));if(g.deck.length)p.hand.push(g.deck.pop())}g.lastAction=p.name+" esqueceu o UNO e comprou 2!";return g})}
 $("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText("Entre na minha sala de UNO! Código: "+roomCode);$("copyBtn").textContent="Convite copiado!"}catch{$("copyBtn").textContent="Código: "+roomCode}};
-function leaveLocal(){if(unsubscribe)unsubscribe();unsubscribe=null;roomCode=null;currentRoom=null;prev=null;localStorage.removeItem("unoRoom");$("voteModal").classList.add("hidden");$("colorModal").classList.add("hidden");show("home")}
+let seenFx=null,lastFx=0;
+function sendFx(e,to=""){let now=Date.now(),wait=e==="🍅"?3000:1000;if(!roomCode)return;if(now-lastFx<wait)return;lastFx=now;set(ref(db,"rooms/"+roomCode+"/fx/"+playerId),{e,to,k:now}).catch(console.error)}
+function addFx(cls,ms,parts){let d=document.createElement("div");d.className="fx "+cls;d.append(...parts);document.body.append(d);setTimeout(()=>d.remove(),ms);return d}
+const tag=(t,x)=>{let e=document.createElement(t);e.textContent=x;return e};
+function showFx(fx={}){let first=!seenFx;seenFx||={};for(const [id,f] of Object.entries(fx)){if(seenFx[id]===f.k)continue;seenFx[id]=f.k;if(first)continue;
+let who=currentRoom.players[id]?.name||"Alguém";
+if(f.e!=="🍅"){let d=addFx("fly",2700,[tag("b",f.e),who]);d.style.left=10+Math.random()*65+"%";tone(520,0,.12,"triangle",.2,900)}
+else if(f.to===playerId){let d=addFx("splat",5000,[tag("span","🍅"),tag("small",who+" acertou você!")]);d.style.left=Math.random()*20+"%";d.style.top=15+Math.random()*25+"%";swish(0,.35,500);tone(200,0,.3,"sine",.4,50)}
+else{addFx("toast",2500,["🍅 "+who+" acertou "+(currentRoom.players[f.to]?.name||"alguém")]);swish(0,.2,600)}}}
+for(const e of ["😂","😡","🤡","🔥","👏","😎","😭"]){let b=tag("button",e);b.onclick=()=>sendFx(e);$("reactions").append(b)}
+function leaveLocal(){if(unsubscribe)unsubscribe();unsubscribe=null;roomCode=null;currentRoom=null;prev=null;seenFx=null;localStorage.removeItem("unoRoom");$("voteModal").classList.add("hidden");$("colorModal").classList.add("hidden");show("home")}
 function removePlayer(room,id){if(!room)return room;delete room.players?.[id];let rest=Object.keys(room.players||{});if(!rest.length)return null;if(room.host===id)room.host=rest[0];let g=room.game;
 if(g?.order.includes(id)){let cur=g.order[g.turn],next=cur===id?g.order[nextIndex(g,1)]:cur;g.deck=[...(g.players[id].hand||[]),...(g.deck||[])];delete g.players[id];g.order=g.order.filter(x=>x!==id);g.turn=Math.max(0,g.order.indexOf(next));delete g.pending;
 if(g.status==="playing"){g.lastAction="Um jogador saiu da mesa.";if(g.order.length===1){g.status="finished";g.winner=g.order[0]}}}return room}
