@@ -34,7 +34,9 @@ footer{text-align:center;color:#8190b6;font-size:.72rem;margin:24px 0}
 #reactions{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}#reactions button{padding:8px 0;font-size:1.3rem}
 .bubble{position:fixed;bottom:90px;z-index:6;background:#f5f7ff;color:#17203b;padding:8px 12px;border-radius:99px;font-weight:750;pointer-events:none;animation:up 2.5s forwards}
 @keyframes up{to{transform:translateY(-180px);opacity:0}}
-#board.flip{transform:rotate(180deg)}#board.shake .cell{animation:shake .18s infinite}#board.fog .cell{filter:blur(2.5px)}
+#board.flip .cell{transform:rotate(180deg)}#board.shake .cell{animation:shake .18s infinite}#clouds{display:none;position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}#board.fog+#clouds{display:block}
+#clouds span{position:absolute;left:-45%;font-size:min(32vw,190px);line-height:1;opacity:.93;animation:drift linear infinite}
+@keyframes drift{from{left:-45%}to{left:105%}}
 @keyframes shake{25%{transform:translate(3px,-2px) rotate(5deg)}75%{transform:translate(-3px,2px) rotate(-5deg)}}
 </style>
 </head>
@@ -79,7 +81,10 @@ footer{text-align:center;color:#8190b6;font-size:.72rem;margin:24px 0}
  <div class="card">
   <div class="gamehead"><div class="stat"><small>RODADA</small><b id="roundLabel">1/3</b></div><div class="stat"><small>TEMPO</small><b id="timer">60s</b></div><div class="stat"><small>SEUS PONTOS</small><b id="myScore">0</b></div></div>
   <div class="words" id="wordList"></div>
-  <div id="board" class="grid" aria-label="Tabuleiro de caça-palavras"></div>
+  <div style="position:relative"><div id="board" class="grid" aria-label="Tabuleiro de caça-palavras"></div><div id="clouds" aria-hidden="true"><span style="top:-8%;animation-duration:3.2s;animation-delay:-0s">☁️</span><span style="top:6%;animation-duration:4.1s;animation-delay:-2.5s">☁️</span><span style="top:22%;animation-duration:2.8s;animation-delay:-1.2s">☁️</span><span style="top:38%;animation-duration:3.6s;animation-delay:-3s">☁️</span><span style="top:52%;animation-duration:3s;animation-delay:-0.6s">☁️</span><span style="top:66%;animation-duration:4.4s;animation-delay:-1.8s">☁️</span><span style="top:78%;animation-duration:2.6s;animation-delay:-2.1s">☁️</span><span style="top:30%;animation-duration:5s;animation-delay:-4s">☁️</span></div></div>
+  <div style="margin-top:12px"><label>Seus poderes: <b id="powerCount">0</b> (ganhe 1 a cada palavra)</label>
+   <div class="settings"><select id="powerType" class="field" aria-label="Poder"><option value="flip">🙃 Virar</option><option value="shake">🫨 Tremer</option><option value="fog">🌫️ Neblina</option></select><select id="powerTarget" class="field" aria-label="Jogador"></select></div>
+   <button id="powerBtn" style="width:100%;margin-top:8px" disabled>Usar poder</button></div>
   <div id="reactions"><button class="secondary">😂</button><button class="secondary">😱</button><button class="secondary">🔥</button><button class="secondary">😴</button><button class="secondary">👏</button></div>
   <p class="hint">Toque para marcar ou desmarcar, ou arraste em linha reta.</p>
   <button id="endBtn" class="secondary hidden" style="width:100%;margin-top:10px">Encerrar rodada</button>
@@ -138,14 +143,28 @@ function tone(f,start,dur,type="square",end=f){
 function horn(){[0,.16,.32].forEach((s,i)=>{tone(330,s,i===2?.4:.12,"sawtooth");tone(415,s,i===2?.4:.12,"sawtooth")});navigator.vibrate?.([80,40,80])}
 function applause(){for(let i=0;i<120;i++)tone(200+Math.random()*2500,Math.random()*2,.03,"triangle")}
 const POWERS={flip:"🙃 virou seu tabuleiro",shake:"🫨 fez seu tabuleiro tremer",fog:"🌫️ jogou neblina em você"};
-function attack(){const types=Object.keys(POWERS);roomRef.child("attack").set({by:playerId,type:types[Math.floor(Math.random()*3)],at:now()}).catch(console.error)}
+function usePower(){
+ const me=room?.players?.[playerId],target=$("powerTarget").value,type=$("powerType").value;
+ if(!roomRef||room.status!=="playing"||!(me?.powers>0))return;
+ if(!target)return notify("Não há outro jogador para receber o poder.");
+ const name=room.players[target]?.name||"o jogador";
+ roomRef.update({[`attacks/${target}`]:{by:playerId,type,at:now()},[`players/${playerId}/powers`]:me.powers-1})
+  .then(()=>notify(`Poder usado em ${name} por 7 segundos!`)).catch(()=>notify("Não foi possível usar o poder."));
+}
+function renderPowers(){
+ const n=room.players?.[playerId]?.powers||0;
+ const html=Object.entries(room.players||{}).filter(([id,p])=>id!==playerId&&p.online!==false).map(([id,p])=>`<option value="${esc(id)}">${face(p)} ${esc(p.name||"Jogador")}</option>`).join("");
+ const sel=$("powerTarget");
+ if(sel.dataset.html!==html){const old=sel.value;sel.innerHTML=html;sel.dataset.html=html;if([...sel.options].some(o=>o.value===old))sel.value=old}
+ $("powerCount").textContent=n;$("powerBtn").disabled=!n||!html;
+}
 function clearPower(){clearTimeout(powerTimer);$("board").classList.remove(...Object.keys(POWERS))}
 function react(e){if(!roomRef||now()-sentAt<2000)return;sentAt=now();roomRef.child("reaction").set({by:playerId,e,at:now()}).catch(console.error)}
 const face=p=>p?.avatar||"👤";
 function watchFun(){
- const a=room.attack,x=room.reaction;
- if(a&&a.at!==lastAttack){lastAttack=a.at;const left=5000-(now()-a.at);
-  if(a.by!==playerId&&left>0&&room.status==="playing"&&a.at>=room.round.startedAt){clearPower();$("board").classList.add(a.type);powerTimer=setTimeout(clearPower,Math.min(left,5000));notify(`${room.players?.[a.by]?.name||"Alguém"} ${POWERS[a.type]}!`)}}
+ const a=room.attacks?.[playerId],x=room.reaction;
+ if(a&&a.at!==lastAttack){lastAttack=a.at;const left=7000-(now()-a.at);
+  if(left>0&&room.status==="playing"&&a.at>=room.round.startedAt){clearPower();$("board").classList.add(a.type);powerTimer=setTimeout(clearPower,Math.min(left,7000));notify(`${room.players?.[a.by]?.name||"Alguém"} ${POWERS[a.type]}!`)}}
  if(x&&x.at!==lastReaction){lastReaction=x.at;if(now()-x.at<4000){const p=room.players?.[x.by],b=document.createElement("div");b.className="bubble";b.style.left=10+Math.random()*55+"%";b.textContent=`${x.e} ${p?.name||""}`;document.body.appendChild(b);setTimeout(()=>b.remove(),2500)}}
 }
 function trophies(){
@@ -304,7 +323,7 @@ function renderGame(){
   $("board").style.gridTemplateColumns=`repeat(${r.grid.length},minmax(0,1fr))`;$("board").dataset.size=r.grid.length;
   $("board").innerHTML=r.grid.flatMap((row,ri)=>row.map((letter,ci)=>`<div class="cell" data-cell="${ri}-${ci}">${letter}</div>`)).join("");
  }
- paint();
+ paint();renderPowers();
  $("endBtn").classList.toggle("hidden",!isHost||!!r.endsAt);
  $("liveScores").innerHTML=scoreRows();
  if(!timerInterval){timerInterval=setInterval(tick,250)}
@@ -360,6 +379,7 @@ async function checkWords(){
  const roundNo=String(room.currentRound),me=room.players[playerId],updates={};
  const bonus=done.some(p=>p.word===room.round.bonus),points=10*done.length+(bonus?10:0),total=room.round.words.length;
  updates[`players/${playerId}/score`]=(me.score||0)+points;
+ updates[`players/${playerId}/powers`]=(me.powers||0)+done.length;
  updates[`players/${playerId}/finds`]=(me.finds||0)+done.length;
  updates[`players/${playerId}/timeSum`]=(me.timeSum||0)+(now()-room.round.startedAt)*done.length;
  done.forEach(p=>{updates[`players/${playerId}/found/${roundNo}/${p.word}`]=true;localFound.push(p.word);p.cells.forEach(id=>marks.delete(id))});
@@ -367,7 +387,7 @@ async function checkWords(){
  try{
   await roomRef.update(updates);
   notify(`✅ ${done.map(p=>p.word).join(" e ")} correta! +${points} pontos${bonus?" 🎁 Palavra premiada!":""}`);horn();
-  if(f.size+done.length>=total)await endRound(`${me.name} encontrou todas as palavras primeiro!`);else attack();
+  if(f.size+done.length>=total)await endRound(`${me.name} encontrou todas as palavras primeiro!`);
  }catch(e){
   localFound=localFound.filter(w=>!done.some(p=>p.word===w));done.forEach(p=>p.cells.forEach(id=>marks.add(id)));paint();
   notify("Falha ao salvar pontuação.");
@@ -381,6 +401,7 @@ board.addEventListener("pointercancel",()=>{pointerStart=null;clearSelection()})
 $("createBtn").onclick=createRoom;$("joinBtn").onclick=()=>$("joinArea").classList.toggle("hidden");
 $("confirmJoin").onclick=()=>enterRoom($("roomCodeInput").value);
 $("level").onchange=()=>{const hard=$("level").value==="dificil";$("wordCount").options[2].disabled=!hard;if(!hard&&$("wordCount").value==="10")$("wordCount").value="5"};
+$("powerBtn").onclick=usePower;
 $("muteBtn").onclick=()=>{muted=!muted;$("muteBtn").textContent=muted?"🔇":"🔊"};
 $("reactions").onclick=e=>{const b=e.target.closest("button");if(b)react(b.textContent)};
 $("useTime").onchange=()=>$("roundTime").disabled=!$("useTime").checked;$("endBtn").onclick=()=>endRound("O anfitrião encerrou a rodada.");$("startBtn").onclick=startGame;$("nextBtn").onclick=startNextRound;
