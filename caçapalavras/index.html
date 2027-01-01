@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10152b">
+<title>Caça-Palavras Online</title>
+<style>
+:root{--bg:#10152b;--panel:#1a2240;--panel2:#222d50;--text:#f5f7ff;--muted:#aab5d3;--accent:#8b7cff;--cyan:#43d9d0;--good:#53d69a;--danger:#ff6b82}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#25315c 0,#10152b 55%);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+button,input,select{font:inherit}button{border:0;border-radius:14px;padding:13px 16px;font-weight:750;color:#11162c;background:linear-gradient(135deg,#9b8cff,#63d9db);cursor:pointer}button:disabled{opacity:.4;cursor:not-allowed}.secondary{background:#303d66;color:white;border:1px solid #43527e}.danger{background:#ff6b82;color:#27111b}.hidden{display:none!important}
+.app{width:min(100%,620px);margin:auto;padding:18px 14px 40px}.top{display:flex;align-items:center;justify-content:space-between;margin:8px 2px 20px}.brand{font-size:1.35rem;font-weight:900;letter-spacing:-.5px}.brand span{color:var(--cyan)}.pill{font-size:.76rem;color:var(--cyan);border:1px solid #3d6477;padding:6px 10px;border-radius:99px}
+.card{background:linear-gradient(145deg,rgba(34,45,80,.96),rgba(24,32,59,.96));border:1px solid #34436d;border-radius:22px;padding:18px;margin:12px 0;box-shadow:0 12px 35px #05081755}
+h1{font-size:1.7rem;line-height:1.15;margin:4px 0 8px}h2{font-size:1.12rem;margin:0 0 12px}.muted{color:var(--muted);font-size:.91rem;line-height:1.45}.field{display:block;width:100%;background:#101832;color:white;border:1px solid #40517e;border-radius:13px;padding:14px;margin:8px 0 13px;outline:none}.field:disabled{opacity:.4}.field:focus{border-color:var(--cyan)}label{font-size:.84rem;color:#c7d0ea;font-weight:700}.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions button{width:100%}.players{display:grid;gap:8px}.player{display:flex;align-items:center;justify-content:space-between;padding:11px 12px;background:#111a35;border-radius:13px}.player small{color:var(--muted)}.host{color:#f7d778;font-size:.75rem}
+.roomcode{font-size:2rem;letter-spacing:8px;font-weight:900;color:var(--cyan);text-align:center;margin:4px}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}.settings .field{margin-bottom:0}
+.gamehead{display:flex;justify-content:space-between;gap:8px;align-items:center}.stat{background:#111a35;padding:9px 12px;border-radius:12px;text-align:center;flex:1}.stat b{display:block;font-size:1.1rem}.stat small{font-size:.7rem;color:var(--muted)}
+.words{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:14px 0}.word{background:#111a35;border:1px solid #34436d;border-radius:11px;text-align:center;padding:10px 4px;font-size:.8rem;font-weight:800;letter-spacing:.5px}.word.found{border-color:var(--good);color:var(--good);text-decoration:line-through}
+.grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;touch-action:none;user-select:none;-webkit-user-select:none}
+.cell{aspect-ratio:1;display:grid;place-items:center;background:#e8edff;color:#192342;border-radius:5px;font-weight:850;font-size:clamp(.68rem,3.4vw,1.05rem);padding:0;min-width:0}
+.cell.selected{background:#ffe27a;color:#242033;transform:scale(.96)}.cell.marked{background:#ffe27a;color:#242033}.cell.found{background:#5be0a4;color:#0c3328;box-shadow:inset 0 0 0 2px #0c7a52;animation:ok .45s}@keyframes ok{50%{transform:scale(1.14)}}@media(prefers-reduced-motion:reduce){.cell.found{animation:none}}
+.hint{font-size:.78rem;color:var(--muted);text-align:center;margin:10px 0 0}
+.rankrow{display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #34436d}.rankrow:last-child{border:0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#f5f7ff;color:#17203b;padding:12px 18px;border-radius:14px;font-weight:750;box-shadow:0 8px 25px #0007;z-index:5;max-width:90%;text-align:center}
+footer{text-align:center;color:#8190b6;font-size:.72rem;margin:24px 0}
+@media(min-width:520px){.app{padding-top:28px}.cell{font-size:1.1rem;}}
+</style>
+</head>
+<body>
+<main class="app">
+<header class="top"><div class="brand">🔎 CAÇA<span>-PALAVRAS</span></div><div class="pill" id="connection">Conectando…</div></header>
+
+<section id="home">
+ <div class="card">
+  <h1>Desafie seus amigos!</h1>
+  <p class="muted">Encontre as três palavras antes dos outros jogadores. Cada palavra vale 10 pontos. Até 10 participantes por sala.</p>
+  <label>Seu nome</label><input id="name" class="field" maxlength="18" placeholder="Digite seu nome">
+  <div class="actions"><button id="createBtn">Criar sala</button><button id="joinBtn" class="secondary">Entrar na sala</button></div>
+  <div id="joinArea" class="hidden" style="margin-top:16px"><label>Código da sala (4 números)</label><input id="roomCodeInput" class="field" inputmode="numeric" maxlength="4" placeholder="Ex.: 4821"><button id="confirmJoin" style="width:100%">Entrar</button></div>
+ </div>
+ <div class="card"><h2>Como jogar</h2><p class="muted">Toque nas letras para marcar ou desmarcar, ou arraste em linha reta. Quando a palavra estiver completa, ela fica verde e travada. As palavras podem aparecer em qualquer direção: horizontal, vertical e diagonal, inclusive ao contrário.</p></div>
+</section>
+
+<section id="lobby" class="hidden">
+ <div class="card">
+  <div class="muted" style="text-align:center">CÓDIGO DA SALA</div><div class="roomcode" id="roomCodeDisplay">----</div>
+  <p class="muted" style="text-align:center">Compartilhe este código com os participantes.</p>
+  <h2>Participantes <span id="playerCount" class="muted"></span></h2><div id="playerList" class="players"></div>
+ </div>
+ <div class="card" id="hostSettings">
+  <h2>Configurações da partida</h2>
+  <div class="settings">
+   <div><label>Quantidade de rodadas</label><select id="roundCount" class="field"><option>3</option><option>5</option><option>7</option><option>10</option></select></div>
+   <div><label>Tempo por rodada</label><select id="roundTime" class="field"><option value="30">30 segundos</option><option value="45">45 segundos</option><option value="60" selected>1 minuto</option><option value="90">1 min 30 s</option><option value="120">2 minutos</option><option value="180">3 minutos</option></select></div>
+  </div>
+  <label style="display:flex;align-items:center;gap:10px;margin-top:14px"><input type="checkbox" id="useTime" checked style="width:22px;height:22px"> Jogar com tempo</label>
+  <button id="startBtn" style="width:100%;margin-top:14px">🚀 Iniciar partida</button>
+ </div>
+ <div class="card hidden" id="guestWaiting"><p class="muted">Aguardando o criador da sala iniciar a partida…</p></div>
+ <button id="leaveBtn" class="secondary" style="width:100%">Sair da sala</button>
+</section>
+
+<section id="playing" class="hidden">
+ <div class="card">
+  <div class="gamehead"><div class="stat"><small>RODADA</small><b id="roundLabel">1/3</b></div><div class="stat"><small>TEMPO</small><b id="timer">60s</b></div><div class="stat"><small>SEUS PONTOS</small><b id="myScore">0</b></div></div>
+  <div class="words" id="wordList"></div>
+  <div id="board" class="grid" aria-label="Tabuleiro de caça-palavras"></div>
+  <p class="hint">Toque para marcar ou desmarcar, ou arraste em linha reta.</p>
+  <button id="endBtn" class="secondary hidden" style="width:100%;margin-top:10px">Encerrar rodada</button>
+ </div>
+ <div class="card"><h2>Placar da sala</h2><div id="liveScores"></div></div>
+</section>
+
+<section id="roundEnd" class="hidden">
+ <div class="card"><h1 id="roundEndTitle">Rodada encerrada!</h1><p class="muted" id="roundEndMessage"></p><h2>Classificação</h2><div id="roundRanking"></div><button id="nextBtn" style="width:100%;margin-top:16px">Próxima rodada</button><div id="waitNext" class="muted hidden" style="text-align:center;margin-top:12px">Aguardando o anfitrião iniciar a próxima rodada…</div></div>
+</section>
+<section id="final" class="hidden"><div class="card"><h1>🏆 Partida finalizada!</h1><p class="muted">Confira a classificação final.</p><div id="finalRanking"></div><button id="backHome" style="width:100%;margin-top:16px">Voltar ao início</button></div></section>
+<footer>Caça-Palavras Online · Jogue com seus amigos</footer>
+</main>
+<div id="toast" class="toast hidden"></div>
+
+<!-- Firebase: projeto cacapalavras-48231 -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script>
+/* Credenciais do projeto Firebase cacapalavras-48231 */
+const firebaseConfig = {
+  apiKey: "AIzaSyD10YhJeUCemXedmYGL7q3iVeBUg_tKMwQ",
+  authDomain: "cacapalavras-48231.firebaseapp.com",
+  databaseURL: "https://cacapalavras-48231-default-rtdb.firebaseio.com",
+  projectId: "cacapalavras-48231",
+  storageBucket: "cacapalavras-48231.firebasestorage.app",
+  messagingSenderId: "646608833984",
+  appId: "1:646608833984:web:894c1843e530d4e5624c25",
+  measurementId: "G-8KHY0G2L77"
+};
+
+const $ = id => document.getElementById(id);
+const screens = ["home","lobby","playing","roundEnd","final"];
+let db=null, roomRef=null, roomId=null, playerId=localStorage.getItem("cw_player_id");
+if(!playerId){playerId=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());localStorage.setItem("cw_player_id",playerId)}
+let room=null, isHost=false, roomListener=null, timerInterval=null, pointerStart=null, selected=[], localFound=[], toastTimer=null, lastRoundKey="";
+const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ", accents="ÁÂÃÉÊÍÓÔÕÚÇ", MAX_MARKS=12;
+const marks=new Set();
+const WORD_BANK=("ESCOLA AMIZADE FAMÍLIA RESPEITO NATUREZA PLANETA CIÊNCIA HISTÓRIA LEITURA CULTURA MÚSICA ESPORTE ALEGRIA FLORESTA ANIMAIS CIDADANIA EDUCAÇÃO BRASIL ESTRELA OCEANO MONTANHA TECNOLOGIA COMPUTADOR PROFESSOR APRENDER AVENTURA LIBERDADE CORAGEM ENERGIA FUTURO LIVRO JANELA CIDADE CAMINHO SORRISO JARDIM PESSOAS TRABALHO ESCOLHA DESCOBERTA MATEMÁTICA PORTUGUÊS GEOGRAFIA HARMONIA "+
+"COOPERAÇÃO ESPERANÇA CRIANÇA CORAÇÃO ATENÇÃO CANÇÃO LIÇÃO BALANÇO CABEÇA ALMOÇO DANÇA PALHAÇO FOGÃO AVIÃO LIMÃO FEIJÃO ÁRVORE PÁSSARO RELÓGIO LÂMPADA BÚSSOLA ÔNIBUS SERTÃO FORRÓ MAÇÃ PAÇOCA AÇUDE SANFONA "+
+"ÁGUA ÂNCORA ALGODÃO AÇÚCAR BALÃO BAIÃO BEBÊ CÂMERA CAFÉ CAMINHÃO CHAPÉU CHIMPANZÉ CÍRCULO COLÉGIO CÓDIGO DICIONÁRIO DRAGÃO FÁBRICA FÉRIAS GAVIÃO JACARÉ LÁPIS LEÃO MAMÃO MÁGICA MÉDICO MELÃO MÁQUINA NÚMERO ÓCULOS ORQUÍDEA PÁGINA PÂNTANO PÊSSEGO PIÃO PRAÇA RÁDIO SABIÁ SÁBADO SAÚDE HERÓI IRMÃO TUBARÃO VIOLÃO VULCÃO XÍCARA QUÍMICA FÍSICA POÇO BÚFALO").normalize("NFC").split(" ");
+function notify(msg){$("toast").textContent=msg;$("toast").classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.add("hidden"),2600)}
+function show(name){screens.forEach(s=>$(s).classList.toggle("hidden",s!==name))}
+function setConnection(label,color){$("connection").textContent=label;$("connection").style.color=color}
+function validConfig(){return !!firebaseConfig.apiKey && firebaseConfig.apiKey!=="COLOQUE_SUA_API_KEY" && firebaseConfig.databaseURL.startsWith("https://") && !firebaseConfig.databaseURL.includes("SEU-PROJETO")}
+try {
+  if (typeof firebase === "undefined") throw new Error("Biblioteca Firebase não carregou. Verifique sua internet ou o bloqueio de CDN.");
+  if (!validConfig()) throw new Error("As credenciais do Firebase ainda não foram configuradas.");
+  if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  setConnection("Firebase inicializado", "var(--good)");
+  db.ref(".info/connected").on("value", snap => {
+    if (snap.val() === true) setConnection("Firebase conectado", "var(--good)");
+    else setConnection("Reconectando Firebase…", "#ffd477");
+  }, err => {
+    setConnection("Falha de conexão", "var(--danger)");
+    console.error("Firebase connection listener:", err);
+  });
+} catch (e) {
+  setConnection("Erro: " + (e.code || e.message || "Firebase"), "var(--danger)");
+  console.error("Falha ao inicializar Firebase:", e);
+}
+function requireDb(){if(!db){notify("Firebase não inicializado. Veja a mensagem no indicador superior e o console do navegador.");return false}return true}
+function cleanName(){return $("name").value.trim().replace(/[<>]/g,"").slice(0,18)}
+function code4(){return String(Math.floor(1000+Math.random()*9000))}
+function makeRound(){
+ /* histórico no aparelho do anfitrião: evita repetir palavras e posições iniciais */
+ let hist={words:[],starts:[]};
+ try{hist=JSON.parse(localStorage.getItem("cw_history"))||hist}catch(e){}
+ let used=hist.words;
+ if(WORD_BANK.filter(w=>!used.includes(w)).length<3)used=used.slice(-3);
+ const pool=WORD_BANK.filter(w=>!used.includes(w));
+ const dirs=[[0,1],[1,0],[1,1],[1,-1],[0,-1],[-1,0],[-1,-1],[-1,1]];
+ let words,grid,placements;
+ do{
+  words=[...pool].sort(()=>Math.random()-.5).slice(0,3);
+  grid=Array.from({length:10},()=>Array(10).fill(""));placements=[];
+  for(const word of words){for(let t=0;t<500;t++){
+   const [dr,dc]=dirs[Math.floor(Math.random()*8)],r=Math.floor(Math.random()*10),c=Math.floor(Math.random()*10);
+   const er=r+dr*(word.length-1),ec=c+dc*(word.length-1);
+   if(er<0||er>9||ec<0||ec>9||hist.starts.includes(`${r}-${c}`))continue;
+   if([...word].some((ch,i)=>grid[r+dr*i][c+dc*i]&&grid[r+dr*i][c+dc*i]!==ch))continue;
+   [...word].forEach((ch,i)=>grid[r+dr*i][c+dc*i]=ch);
+   placements.push({word,cells:[...word].map((_,i)=>`${r+dr*i}-${c+dc*i}`)});break;
+  }}
+ }while(placements.length<3);
+ for(let r=0;r<10;r++)for(let c=0;c<10;c++)if(!grid[r][c]){const set=Math.random()<.12?accents:alphabet;grid[r][c]=set[Math.floor(Math.random()*set.length)]}
+ try{localStorage.setItem("cw_history",JSON.stringify({words:[...used,...words],starts:placements.map(p=>p.cells[0])}))}catch(e){}
+ return {words,grid,placements};
+}
+function playerRecord(name,host){return {name,host:!!host,score:0,found:{},online:true,joinedAt:Date.now()}}
+async function createRoom(){
+ if(!requireDb())return;const name=cleanName();if(!name)return notify("Digite seu nome primeiro.");
+ let code,ref,available=false;for(let i=0;i<20;i++){code=code4();ref=db.ref("rooms/"+code);const snap=await ref.get();if(!snap.exists()){available=true;break}}
+ if(!available)return notify("Não foi possível gerar um código. Tente novamente.");
+ const data={code,status:"lobby",hostId:playerId,createdAt:firebase.database.ServerValue.TIMESTAMP,settings:{rounds:3,seconds:60},currentRound:0,round:{},players:{[playerId]:playerRecord(name,true)}};
+ try{await ref.set(data);await enterRoom(code,true)}catch(e){notify("Erro ao criar sala: "+e.message)}
+}
+async function enterRoom(code,host=false){
+ if(!requireDb())return;code=String(code).replace(/\D/g,"");if(code.length!==4)return notify("O código precisa ter quatro números.");
+ const name=cleanName();if(!name)return notify("Digite seu nome primeiro.");
+ const ref=db.ref("rooms/"+code);const snap=await ref.get();if(!snap.exists())return notify("Sala não encontrada.");
+ const data=snap.val();if(data.status!=="lobby")return notify("Essa partida já começou.");const players=data.players||{};
+ if(!players[playerId]&&Object.keys(players).length>=10)return notify("A sala já está cheia (10 jogadores).");
+ try{await ref.child("players/"+playerId).set(players[playerId]||playerRecord(name,false));await ref.child("players/"+playerId+"/online").set(true);await ref.child("players/"+playerId+"/name").set(name);await enterLocal(code)}catch(e){notify("Não foi possível entrar: "+e.message)}
+}
+async function enterLocal(code){
+ roomId=code;roomRef=db.ref("rooms/"+code);if(roomListener)roomRef.off("value",roomListener);
+ isHost=false;await roomRef.child("players/"+playerId+"/online").onDisconnect().set(false);
+ roomListener=snap=>{if(!snap.exists()){notify("A sala foi encerrada.");resetHome();return}room=snap.val();isHost=room.hostId===playerId;renderRoom()};
+ roomRef.on("value",roomListener);$("roomCodeDisplay").textContent=code;show("lobby");
+}
+function renderRoom(){
+ if(!room)return;const players=Object.entries(room.players||{}).filter(([id,p])=>p.online!==false);
+ $("playerCount").textContent=`(${players.length}/10)`;
+ $("playerList").innerHTML=players.map(([id,p])=>`<div class="player"><span>👤 ${esc(p.name||"Jogador")} ${id===room.hostId?'<span class="host">★ ANFITRIÃO</span>':""}</span><b>${p.score||0} pts</b></div>`).join("");
+ $("hostSettings").classList.toggle("hidden",!isHost);$("guestWaiting").classList.toggle("hidden",isHost);
+ if(room.status==="playing"){renderGame();show("playing")}
+ else if(room.status==="roundEnd"){renderRoundEnd();show("roundEnd")}
+ else if(room.status==="finished"){renderFinal();show("final")}
+ else show("lobby");
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function startGame(){
+ if(!isHost||!room)return;const rounds=Number($("roundCount").value),seconds=$("useTime").checked?Number($("roundTime").value):0;
+ await roomRef.update({status:"playing",settings:{rounds,seconds},currentRound:1,round:createRoundData(seconds)});
+}
+function createRoundData(seconds){const r=makeRound();return {...r,startedAt:Date.now(),endsAt:seconds?Date.now()+Number(seconds)*1000:0,foundBy:{}}}
+async function startNextRound(){
+ if(!isHost||!room)return;if(room.currentRound>=room.settings.rounds){await roomRef.update({status:"finished"});return}
+ await roomRef.update({status:"playing",currentRound:room.currentRound+1,round:createRoundData(room.settings.seconds)});
+}
+function renderGame(){
+ const r=room.round||{};if(!r.grid)return;
+ $("roundLabel").textContent=`${room.currentRound}/${room.settings.rounds}`;
+ const me=room.players?.[playerId]||{};$("myScore").textContent=me.score||0;
+ const key=`${roomId}-${room.currentRound}-${r.startedAt}`;
+ if(key!==lastRoundKey){
+  lastRoundKey=key;marks.clear();localFound=[];selected=[];pointerStart=null;
+  $("board").innerHTML=r.grid.flatMap((row,ri)=>row.map((letter,ci)=>`<div class="cell" data-cell="${ri}-${ci}">${letter}</div>`)).join("");
+ }
+ paint();
+ $("endBtn").classList.toggle("hidden",!isHost||!!r.endsAt);
+ $("liveScores").innerHTML=scoreRows();
+ if(!timerInterval){timerInterval=setInterval(tick,250)}
+ tick();
+}
+function scoreRows(){return Object.entries(room.players||{}).sort((a,b)=>(b[1].score||0)-(a[1].score||0)).map(([id,p])=>`<div class="rankrow"><span>${id===playerId?"👉 ":""}${esc(p.name||"Jogador")}</span><b>${p.score||0} pts</b></div>`).join("")}
+function tick(){
+ if(!room||room.status!=="playing")return;if(!room.round?.endsAt){$("timer").textContent="∞";return}const left=Math.max(0,Math.ceil(((room.round?.endsAt||Date.now())-Date.now())/1000));$("timer").textContent=left+"s";
+ if(left<=0)endRound("O tempo terminou!");
+}
+async function endRound(message){
+ if(!roomRef||!room||room.status!=="playing")return;
+ try{await roomRef.child("status").transaction(v=>v==="playing"?"roundEnd":v);await roomRef.child("roundEndMessage").set(message)}catch(e){console.error(e)}
+}
+function renderRoundEnd(){
+ clearInterval(timerInterval);timerInterval=null;$("roundEndTitle").textContent=`Rodada ${room.currentRound} encerrada!`;
+ $("roundEndMessage").textContent=room.roundEndMessage||"A rodada terminou.";
+ $("roundRanking").innerHTML=scoreRows();$("nextBtn").classList.toggle("hidden",!isHost);$("waitNext").classList.toggle("hidden",isHost);
+ $("nextBtn").textContent=room.currentRound>=room.settings.rounds?"Ver resultado final":"Próxima rodada";
+}
+function renderFinal(){clearInterval(timerInterval);timerInterval=null;$("finalRanking").innerHTML=scoreRows()}
+function coordsForLine(a,b){
+ const [r1,c1]=a.split("-").map(Number),[r2,c2]=b.split("-").map(Number),dr=r2-r1,dc=c2-c1;
+ if(dr!==0&&dc!==0&&Math.abs(dr)!==Math.abs(dc))return null;
+ const len=Math.max(Math.abs(dr),Math.abs(dc))+1;if(len<2)return null;
+ const sr=Math.sign(dr),sc=Math.sign(dc);return Array.from({length:len},(_,i)=>`${r1+sr*i}-${c1+sc*i}`);
+}
+function foundWords(){return new Set([...Object.keys(room.players?.[playerId]?.found?.[String(room.currentRound)]||{}),...localFound])}
+function lockedCells(){const f=foundWords();return new Set((room.round.placements||[]).filter(p=>f.has(p.word)).flatMap(p=>p.cells))}
+function paint(){
+ if(!room?.round?.grid)return;const f=foundWords(),locked=lockedCells();
+ document.querySelectorAll("#board .cell").forEach(c=>{const id=c.dataset.cell;c.classList.toggle("found",locked.has(id));c.classList.toggle("marked",!locked.has(id)&&marks.has(id));c.classList.toggle("selected",selected.includes(id))});
+ $("wordList").innerHTML=room.round.words.map(w=>`<div class="word ${f.has(w)?"found":""}">${f.has(w)?"✓ ":""}${w}</div>`).join("");
+}
+function clearSelection(){selected=[];paint()}
+function selectCell(el){if(!el)return;const id=el.dataset.cell;if(!pointerStart)pointerStart=id;const line=coordsForLine(pointerStart,id);if(!line)return;selected=line;document.querySelectorAll(".cell").forEach(c=>c.classList.toggle("selected",line.includes(c.dataset.cell)))}
+async function submitSelection(){
+ if(!room||room.status!=="playing"||!selected.length)return clearSelection();
+ const locked=lockedCells(),free=selected.filter(id=>!locked.has(id));
+ if(!free.length){notify("Essas letras já foram confirmadas.");return clearSelection()}
+ if(free.every(id=>marks.has(id)))free.forEach(id=>marks.delete(id));
+ else if(new Set([...marks,...free]).size>MAX_MARKS)notify(`Máximo de ${MAX_MARKS} letras marcadas. Desmarque alguma.`);
+ else free.forEach(id=>marks.add(id));
+ clearSelection();
+ await checkWords();
+}
+/* confere posição e palavra, letra por letra */
+async function checkWords(){
+ const f=foundWords(),locked=lockedCells(),grid=room.round.grid;
+ const done=(room.round.placements||[]).filter(p=>!f.has(p.word)&&p.cells.every((id,i)=>{const [r,c]=id.split("-").map(Number);return (marks.has(id)||locked.has(id))&&grid[r][c]===p.word[i]}));
+ if(!done.length)return;
+ const roundNo=String(room.currentRound),me=room.players[playerId],updates={};
+ updates[`players/${playerId}/score`]=(me.score||0)+10*done.length;
+ done.forEach(p=>{updates[`players/${playerId}/found/${roundNo}/${p.word}`]=true;localFound.push(p.word);p.cells.forEach(id=>marks.delete(id))});
+ paint();
+ try{
+  await roomRef.update(updates);
+  notify(`✅ ${done.map(p=>p.word).join(" e ")} correta! +${10*done.length} pontos`);
+  if(f.size+done.length>=3)await endRound(`${me.name} encontrou as três palavras primeiro!`);
+ }catch(e){
+  localFound=localFound.filter(w=>!done.some(p=>p.word===w));done.forEach(p=>p.cells.forEach(id=>marks.add(id)));paint();
+  notify("Falha ao salvar pontuação.");
+ }
+}
+const board=$("board");
+board.addEventListener("pointerdown",e=>{const el=e.target.closest(".cell");if(!el||!room||room.status!=="playing")return;e.preventDefault();pointerStart=el.dataset.cell;selected=[pointerStart];el.classList.add("selected");board.setPointerCapture?.(e.pointerId)});
+board.addEventListener("pointermove",e=>{if(!pointerStart)return;const el=document.elementFromPoint(e.clientX,e.clientY)?.closest(".cell");if(el)selectCell(el)});
+board.addEventListener("pointerup",()=>{if(pointerStart){pointerStart=null;submitSelection()}});
+board.addEventListener("pointercancel",()=>{pointerStart=null;clearSelection()});
+$("createBtn").onclick=createRoom;$("joinBtn").onclick=()=>$("joinArea").classList.toggle("hidden");
+$("confirmJoin").onclick=()=>enterRoom($("roomCodeInput").value);
+$("useTime").onchange=()=>$("roundTime").disabled=!$("useTime").checked;$("endBtn").onclick=()=>endRound("O anfitrião encerrou a rodada.");$("startBtn").onclick=startGame;$("nextBtn").onclick=startNextRound;
+$("leaveBtn").onclick=async()=>{if(roomRef){try{await roomRef.child("players/"+playerId+"/online").set(false)}catch(e){}}resetHome()};
+$("backHome").onclick=resetHome;
+function resetHome(){clearInterval(timerInterval);timerInterval=null;if(roomRef&&roomListener)roomRef.off("value",roomListener);roomRef=null;room=null;roomId=null;roomListener=null;show("home")}
+</script>
+</body>
+</html>
